@@ -6,6 +6,20 @@ const context=await browser.newContext({viewport:{width:1100,height:850},hasTouc
 const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
 // Desktop is invariant under the new flag; mobile opt-out retains the original view.
 await page.goto('http://127.0.0.1:8848/tests/mobile-browser/index.html?platform=desktop&optimized=off');await page.waitForTimeout(250);
+const desktopToolbar=page.locator('.oz-folders-action-items');
+const folderNavigator=desktopToolbar.getByRole('button',{name:'Open Folder Navigator',exact:true});
+assert.equal(await folderNavigator.count(),1);
+const labels=await desktopToolbar.locator('button').evaluateAll(buttons=>buttons.map(button=>button.getAttribute('aria-label')));
+assert.deepEqual(labels.slice(0,2),['Open Vault Control Center','Open Folder Navigator']);
+await page.evaluate(()=>{
+ const commands=window.fixture.app.commands;
+ window.executedFolderCommands=[];
+ for(const id of ['fjg-note-navigator-toolbar:open-folder-navigator','vault-control-center:open-vault-control-center']) commands.commands[id]={};
+ commands.executeCommandById=id=>{ window.executedFolderCommands.push(id); return true; };
+});
+await folderNavigator.click();
+await desktopToolbar.getByRole('button',{name:'Open Vault Control Center',exact:true}).click();
+assert.deepEqual(await page.evaluate(()=>window.executedFolderCommands),['fjg-note-navigator-toolbar:open-folder-navigator','vault-control-center:open-vault-control-center']);
 const desktopBefore=await page.locator('#mount').innerHTML();
 await page.evaluate(()=>window.fixture.setSetting('mobileOptimizedLayout',true));await page.waitForTimeout(150);
 assert.equal(await page.locator('#mount').innerHTML(),desktopBefore);assert.equal(await page.locator('.ffm-navigator').count(),0);

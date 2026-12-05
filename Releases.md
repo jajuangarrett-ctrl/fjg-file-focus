@@ -1,3 +1,8 @@
+## 0.3.10 — Folder Navigator next to Home
+
+- Move the existing Open Folder Navigator button directly to the right of Home in the regular folder toolbar.
+- Keep the same Folder Navigator command and leave the optimized mobile toolbar unchanged.
+
 ## 0.3.7 — Folder Navigator toolbar button
 
 - Add an Open Folder Navigator button to the folder toolbar, using FJG Note Navigator Toolbar.

@@ -313,6 +313,9 @@ export function MainFolder(props: FolderProps) {
                 <ToolbarButton label="Open Vault Control Center" onClick={() => void openVaultControlCenter()}>
                     <Icons.FaHome />
                 </ToolbarButton>
+                <ToolbarButton label="Open Folder Navigator" onClick={openFolderNavigator} className="fjg-folder-navigator-button">
+                    <Icons.FaFolderOpen />
+                </ToolbarButton>
                 <ToolbarButton
                     label="Open Inbox Morning Brief"
                     onClick={(): void => {
@@ -340,9 +343,6 @@ export function MainFolder(props: FolderProps) {
                 </ToolbarButton>
                 <ToolbarButton label="Review Selected Folder Tags with AI" onClick={reviewSelectedFolderTags}>
                     <Icons.FaTags />
-                </ToolbarButton>
-                <ToolbarButton label="Open Folder Navigator" onClick={openFolderNavigator} className="fjg-folder-navigator-button">
-                    <Icons.FaFolderOpen />
                 </ToolbarButton>
                 <ToolbarButton label="Open Omnisearch" onClick={openOmnisearch}>
                     <Icons.IoIosSearch />
