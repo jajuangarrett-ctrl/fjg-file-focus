@@ -1,3 +1,4 @@
+import { OBJECTIVE_CARD_VIEW, objectiveCardFor, type OpenedVaultResult } from './objective-card';
 import { ItemView, Modal, TFile, type App, type WorkspaceLeaf } from 'obsidian';
 import type FileTreeAlternativePlugin from '../main';
 import { VaultLiveSession, type LiveState } from './session';
@@ -27,7 +28,7 @@ class VaultVoicePanel {
   private lastText?: HTMLElement;
   constructor(private app: App, private plugin: FileTreeAlternativePlugin,
     private voiceSelection: { folder: string; note: string },
-    private openNote: (file: TFile) => Promise<void>,
+    private openNote: (file: TFile) => Promise<OpenedVaultResult>,
     private collapse?: (compact: boolean) => void) {}
 
   mount(root: HTMLElement): void {
@@ -108,8 +109,9 @@ class VaultVoicePanel {
   private showResults(result: VaultSearchResult, request: VaultSearchRequest, session: VaultLiveSession, tools: VaultLiveTools): void {
     if (this.closed || this.session !== session) return;
     const choose = async (path: string) => {
-      await this.showNote(path);
+      const opened = await this.showNote(path);
       if (!this.closed && this.session === session) { this.addSource(path); session.selectedNote(path); }
+      return opened;
     };
     const more = async (next: VaultSearchRequest) => { await tools.execute('search_vault', JSON.stringify(next)); };
     if (this.resultsHost) {
@@ -144,11 +146,12 @@ class VaultVoicePanel {
       .then(() => { if (!this.closed) this.session?.selectedNote(path); })
       .catch((error) => { if (!this.closed && !(error instanceof SupersededVoiceNavigation)) this.status.setText('The source note could not be opened.'); }));
   }
-  private async showNote(path: string): Promise<void> {
+  private async showNote(path: string): Promise<OpenedVaultResult> {
     if (this.closed) throw new SupersededVoiceNavigation();
-    await this.openNote(this.file(path));
+    const opened = await this.openNote(this.file(path));
     if (this.closed) throw new SupersededVoiceNavigation();
     this.voiceSelection.note = path;
+    return opened;
   }
   private addTranscript(speaker: string, delta: string): void {
     if (this.closed) return;
@@ -174,12 +177,19 @@ export class VaultVoiceModal extends Modal {
     this.modalEl.addClass('fjg-vault-live-modal');
     this.panel = new VaultVoicePanel(this.app, this.plugin, this.selection, async (file) => {
       const workspace = this.app.workspace;
-      const existing = workspace.getLeavesOfType('markdown').find(leaf => leaf.getViewState().state?.file === file.path);
+      const objective = objectiveCardFor(this.app, file);
+      const existing = objective
+        ? workspace.getLeavesOfType(OBJECTIVE_CARD_VIEW).find(leaf => leaf.getViewState().state?.objectiveId === objective.id)
+        : workspace.getLeavesOfType('markdown').find(leaf => leaf.getViewState().state?.file === file.path);
       const leaf = existing || workspace.getLeaf('tab');
-      await leaf.openFile(file);
-      if (file.parent) await this.plugin.revealFolderPath(file.parent.path);
+      if (objective) await objective.open(leaf);
+      else {
+        await leaf.openFile(file);
+        if (file.parent) await this.plugin.revealFolderPath(file.parent.path);
+      }
       await workspace.revealLeaf(leaf);
       this.setCompact(true);
+      return objective ? "objective" : "note";
     }, (compact) => this.setCompact(compact));
     this.panel.mount(this.contentEl);
   }
@@ -212,7 +222,7 @@ export class VaultVoiceView extends ItemView {
     const notePane = this.notePane = new DesktopVoiceNotePane(this.app.workspace, this.leaf, anchor);
     this.panel = new VaultVoicePanel(this.app, this.plugin, selection, (file) => {
       if (!hasDesktopVoiceFileView(this.app, file)) return Promise.reject(new UnsupportedVoiceNote());
-      return notePane.open(file, path => this.app.vault.getAbstractFileByPath(path) === file);
+      return notePane.open(file, path => this.app.vault.getAbstractFileByPath(path) === file, () => objectiveCardFor(this.app, file));
     });
     this.panel.mount(this.contentEl);
   }

@@ -1,3 +1,4 @@
+import type { OpenedVaultResult } from './objective-card';
 import type { App, TFile, Workspace, WorkspaceLeaf } from 'obsidian';
 
 export const VAULT_VOICE_VIEW_TYPE = 'fjg-file-focus-vault-voice';
@@ -36,7 +37,7 @@ export function desktopVoiceAnchor(workspace: Workspace, chat?: WorkspaceLeaf): 
 /** One native result tab in the original note group. Never replace an existing user tab. */
 export class DesktopVoiceNotePane {
   private target?: WorkspaceLeaf;
-  private targetPath?: string;
+  private targetResult?: (leaf: WorkspaceLeaf) => boolean;
   private createdTarget = false;
   private rightGroup?: WorkspaceLeaf['parent'];
   private requested = 0;
@@ -51,7 +52,8 @@ export class DesktopVoiceNotePane {
     this.rightGroup = anchor.parent;
   }
 
-  open(file: TFile, isCurrent = (_path: string) => true): Promise<void> {
+  open(file: TFile, isCurrent = (_path: string) => true,
+    resolveObjective: () => { id: string; viewType: string; open(leaf: WorkspaceLeaf): Promise<void> } | undefined = () => undefined): Promise<OpenedVaultResult> {
     const request = ++this.requested, path = file.path;
     const verifyFile = () => {
       if (file.path !== path || !isCurrent(path)) throw new Error('The result moved. Search again before opening it.');
@@ -59,20 +61,29 @@ export class DesktopVoiceNotePane {
     const run = this.queue.then(async () => {
       this.check(request);
       verifyFile();
+      const objective = resolveObjective();
+      const matches = (leaf: WorkspaceLeaf) => {
+        const state = leaf.getViewState();
+        return objective
+          ? state.type === objective.viewType && state.state?.objectiveId === objective.id
+          : state.state?.file === path;
+      };
       const leaf = this.resultLeaf();
-      await leaf.openFile(file, { active: false });
+      if (objective) await objective.open(leaf);
+      else await leaf.openFile(file, { active: false });
       // Record even a superseded native open, so the latest queued choice
       // can reuse the same leaf rather than leaving intermediate tabs.
-      if (this.target === leaf && leaf.getViewState().state?.file === path) this.targetPath = path;
+      if (this.target === leaf && matches(leaf)) this.targetResult = matches;
       this.check(request);
       verifyFile();
-      this.requireResult(leaf, path);
+      this.requireResult(leaf, matches);
       await this.workspace.revealLeaf(leaf);
       this.check(request);
       verifyFile();
-      this.requireResult(leaf, path);
+      this.requireResult(leaf, matches);
+      return objective ? "objective" as const : "note" as const;
     });
-    this.queue = run.catch(() => {});
+    this.queue = run.then(() => {}, () => {});
     return run;
   }
 
@@ -82,9 +93,9 @@ export class DesktopVoiceNotePane {
     // A successfully opened note is an ordinary native tab. Remove only an empty
     // tab we created ourselves; never touch the original note or its tab group.
     const target = this.target, state = target?.getViewState();
-    if (target && this.createdTarget && !this.targetPath && state?.type === 'empty' && !state.pinned &&
+    if (target && this.createdTarget && !this.targetResult && state?.type === 'empty' && !state.pinned &&
       (!this.rightGroup || target.parent === this.rightGroup) && this.isNoteLeaf(target)) target.detach();
-    this.target = undefined; this.targetPath = undefined; this.createdTarget = false;
+    this.target = undefined; this.targetResult = undefined; this.createdTarget = false;
   }
 
   private check(request: number): void {
@@ -100,8 +111,8 @@ export class DesktopVoiceNotePane {
       (!this.chat.parent || leaf.parent !== this.chat.parent);
   }
 
-  private requireResult(leaf: WorkspaceLeaf, path: string): void {
-    if (!this.isNoteLeaf(leaf) || (this.rightGroup && leaf.parent !== this.rightGroup) || leaf.getViewState().state?.file !== path) {
+  private requireResult(leaf: WorkspaceLeaf, matches: (leaf: WorkspaceLeaf) => boolean): void {
+    if (!this.isNoteLeaf(leaf) || (this.rightGroup && leaf.parent !== this.rightGroup) || !matches(leaf)) {
       throw new Error('Obsidian could not display that result in the note pane.');
     }
   }
@@ -109,7 +120,7 @@ export class DesktopVoiceNotePane {
   private resultLeaf(): WorkspaceLeaf {
     if (this.target && this.isNoteLeaf(this.target) && (!this.rightGroup || this.target.parent === this.rightGroup)) {
       const state = this.target.getViewState();
-      if (this.targetPath ? state.state?.file === this.targetPath && !state.pinned : state.type === 'empty' && !state.pinned) {
+      if (this.targetResult ? this.targetResult(this.target) && !state.pinned : state.type === 'empty' && !state.pinned) {
         return this.target;
       }
       // If the user repurposed/pinned the result tab, leave it alone.
@@ -133,7 +144,7 @@ export class DesktopVoiceNotePane {
       if (created) leaf.detach();
       throw new Error('Obsidian could not make a result tab in the note pane.');
     }
-    this.target = leaf; this.targetPath = undefined; this.createdTarget = created; this.rightGroup = leaf.parent;
+    this.target = leaf; this.targetResult = undefined; this.createdTarget = created; this.rightGroup = leaf.parent;
     return leaf;
   }
 }

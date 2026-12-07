@@ -15,7 +15,9 @@ const root = {}, side = {};
 let active: Leaf, recent: Leaf;
 let id = 0, inFlight = '', hold: string | undefined, release: (() => void) | undefined;
 const files = new Map<string, TFile>();
-const notes = ['Original.md', 'Pinned.md', 'A.md', 'B.md', 'Unsupported.bin'];
+const objectivePath = 'Objectives/Review - Objective.md';
+const sameName = 'Notes/Review - Objective.md';
+const notes = [objectivePath, sameName, 'Original.md', 'Pinned.md', 'A.md', 'B.md', 'Unsupported.bin'];
 for (const path of notes) {
   const f = new TFile();
   f.name = path; f.path = path; f.extension = path.split('.').pop()!;
@@ -30,6 +32,7 @@ class Leaf {
   type = 'empty';
   path = '';
   pinned = false;
+  objectiveId = '';
   app = app;
   constructor(public parent: Group, public main: boolean) {
     parent.leaves.push(this);
@@ -38,9 +41,13 @@ class Leaf {
     this.render();
   }
   getRoot() { return this.main ? root : side; }
-  getViewState() { return { type: this.type, state: { file: this.path }, pinned: this.pinned }; }
+  getViewState() { return { type: this.type, state: { file: this.path, objectiveId: this.objectiveId }, pinned: this.pinned }; }
   async setViewState(state: any) {
     this.type = state.type;
+    if (state.type === 'fjg-task-manager-objective-card') {
+      this.path = ''; this.objectiveId = state.state.objectiveId;
+      this.body.textContent = 'Objective card: Review';
+    }
     if (this.type === VAULT_VOICE_VIEW_TYPE) {
       this.view = new VaultVoiceView(this as any, plugin, (closed: any) => {
         if ((plugin as any).desktopVoiceLeaf === closed) (plugin as any).desktopVoiceLeaf = null;
@@ -56,7 +63,7 @@ class Leaf {
       await new Promise<void>(resolve => { release = resolve; });
     }
     inFlight = '';
-    this.path = file.path; this.type = 'markdown'; this.render();
+    this.path = file.path; this.objectiveId = ''; this.type = 'markdown'; this.render();
   }
   detach() {
     this.view.onClose?.();
@@ -103,6 +110,11 @@ app.workspace = {
   setActiveLeaf(leaf: Leaf) { active = leaf; if (leaf.main) recent = leaf; },
   async revealLeaf(leaf: Leaf) { show(leaf); },
 };
+let objectiveManagerEnabled = true;
+app.plugins = { getPlugin: (id: string) => id === 'fjg-task-manager' && objectiveManagerEnabled ? {
+  resolveVoiceObjective: (file: TFile) => file === files.get(objectivePath) ? 'objective-1' : undefined,
+  showVoiceObjective: (leaf: Leaf, objectiveId: string) => leaf.setViewState({ type: 'fjg-task-manager-objective-card', state: { objectiveId } }),
+} : undefined };
 app.vault = { getAbstractFileByPath: (path: string) => files.get(path) };
 app.viewRegistry = { getTypeByExtension: (ext: string) => ext === 'md' ? 'markdown' : undefined };
 const plugin = new FileFocusPlugin(app, {} as any);
@@ -112,14 +124,15 @@ document.getElementById('command-launch')!.addEventListener('click', launch);
 
 let session: any;
 w.voiceFixture = {
-  showResults() {
+  disableObjectiveManager: () => { objectiveManagerEnabled = false; },
+  showResults(cardFixture = false) {
     const view = (plugin as any).desktopVoiceLeaf.view as any;
     if (!session || view.panel.session !== session) {
       session = { selectedNote: (path: string) => selectedPaths.push(path), end: () => ends++, dispose: () => disposes++ };
       view.panel.session = session;
     }
     view.panel.showResults({
-      matches: ['A.md', 'B.md', 'Unsupported.bin'].map(path => ({ path, excerpt: 'Synthetic result', size: 24 })),
+      matches: (cardFixture ? [objectivePath, sameName] : ['A.md', 'B.md', 'Unsupported.bin']).map(path => ({ path, excerpt: 'Synthetic result', size: 24 })),
       next_offset: null, total_matches: 3, coverage: 'Synthetic local search results.',
     }, { query: 'demo', folder: '', mode: 'filenames', offset: 0 }, session, {});
   },

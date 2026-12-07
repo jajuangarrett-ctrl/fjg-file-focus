@@ -1,3 +1,4 @@
+import type { OpenedVaultResult } from './objective-card';
 export interface VaultFile { path: string; size: number }
 export interface VaultSearchRequest { query: string; folder: string; mode: string; offset: number }
 export interface VaultSearchResult {
@@ -17,7 +18,7 @@ export interface VaultPort {
   process(path: string, change: (content: string) => string): Promise<void>;
   create(path: string, content: string): Promise<void>;
   exists(path: string): boolean;
-  open(path: string): Promise<void>;
+  open(path: string): Promise<OpenedVaultResult | void>;
 }
 
 const string = { type: 'string' };
@@ -36,7 +37,7 @@ export const LIVE_TOOLS = [
     path: string, expected_revision: string, operation: { type: 'string', enum: ['append', 'replace'] }, old_text: string, new_text: string
   }),
   tool('create_note', 'Create a new Markdown note in an existing folder only when explicitly requested. Supply an exact vault-relative .md path. Never overwrite or create a near-duplicate to avoid a conflict.', { path: string, content: string }),
-  tool('open_note', 'Display an exact located note or attachment in the workspace so the user can see it. Use automatically when a request to find or discuss a specific note has one clear match.', { path: string })
+  tool('open_note', 'Display an exact located note, objective card or attachment in the workspace so the user can see it. Use automatically when a request to find or discuss a specific note has one clear match.', { path: string })
 ];
 
 export const LIVE_INSTRUCTIONS = `You are Franklin's concise live voice assistant in FJG File Focus, inside Obsidian.
@@ -134,7 +135,7 @@ export class VaultLiveTools {
     }
     const file = this.port.files().find((file) => file.path === path);
     if (!file) throw new Error('The exact file path was not found. Search again.');
-    if (name === 'open_note') { await this.port.open(path); this.source(path); return { opened: true, path }; }
+    if (name === 'open_note') { const kind = await this.port.open(path); this.source(path); return { opened: true, path, ...(kind === 'objective' ? { view: 'objective card' } : {}) }; }
     if (!canReadText(path)) return { path, size: file.size, error: 'Binary attachment contents are not available through text tools. You can open this file.' };
     if (file.size > 512000) throw new Error('This note is too large for live reading. Open it or use a smaller note.');
     const content = await this.port.read(path); this.check();

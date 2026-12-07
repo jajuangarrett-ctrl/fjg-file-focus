@@ -1,8 +1,9 @@
+import type { OpenedVaultResult } from './objective-card';
 import { Modal, Notice, type App } from 'obsidian';
 import { SupersededVoiceNavigation, UnsupportedVoiceNote } from './desktop-workspace';
 import type { VaultSearchRequest, VaultSearchResult } from './vault-tools';
 
-type Choose = (path: string) => Promise<void>;
+type Choose = (path: string) => Promise<OpenedVaultResult>;
 type More = (request: VaultSearchRequest) => Promise<void>;
 
 /** Local results are rendered as text using the same list in both presentations. */
@@ -49,14 +50,14 @@ export class VaultSearchResultsList {
         const id = ++this.requestID;
         if (this.inline) this.selectionStatus(`Opening ${title}…`);
         try {
-          await this.choose(entry.path);
+          const opened = await this.choose(entry.path);
           if (id !== this.requestID) return;
           this.activePath = entry.path;
           if (this.inline) {
             this.root.querySelector('[aria-current]')?.removeAttribute('aria-current');
             Array.from(this.root.querySelectorAll('a[data-href]'))
               .find(candidate => candidate.getAttribute('data-href') === entry.path)?.setAttribute('aria-current', 'true');
-            this.selectionStatus(`Opened ${title} in the note pane.`);
+            this.selectionStatus(opened === 'objective' ? 'Opened the objective card.' : `Opened ${title} in the note pane.`);
           }
         } catch (error) {
           if (id !== this.requestID || error instanceof SupersededVoiceNavigation) return;
@@ -94,8 +95,9 @@ export class VaultSearchResultsModal extends Modal {
     this.modalEl.addClass('fjg-vault-search-modal');
     this.titleEl.setText('Choose a search result');
     this.list = new VaultSearchResultsList(this.contentEl, this.result, this.request, async (path) => {
-      await this.choose(path);
+      const opened = await this.choose(path);
       this.close();
+      return opened;
     }, this.more, false);
   }
   onClose(): void { this.release(); }
