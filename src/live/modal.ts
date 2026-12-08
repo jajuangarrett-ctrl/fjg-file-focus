@@ -1,3 +1,4 @@
+import { mountSpokenReplies } from "./spoken-replies";
 import { OBJECTIVE_CARD_VIEW, objectiveCardFor, type OpenedVaultResult } from './objective-card';
 import { ItemView, Modal, TFile, type App, type WorkspaceLeaf } from 'obsidian';
 import type FileTreeAlternativePlugin from '../main';
@@ -15,6 +16,11 @@ class VaultVoicePanel {
   private transcript!: HTMLElement;
   private saved!: HTMLElement;
   private sources!: HTMLElement;
+  private stopSpokenReplies?: () => void;
+  private pendingText = '';
+  private backendBusy = false;
+  private textInput!: HTMLTextAreaElement;
+  private sendButton!: HTMLButtonElement;
   private audio!: HTMLAudioElement;
   private startButton!: HTMLButtonElement;
   private muteButton!: HTMLButtonElement;
@@ -33,7 +39,7 @@ class VaultVoicePanel {
 
   mount(root: HTMLElement): void {
     root.createEl('p', { cls: 'fjg-vault-live-intro', text: 'Ask about your notes, capture a thought, or say what to update. Clear edits save immediately.' });
-    root.createEl('p', { cls: 'fjg-vault-live-caption', text: 'Microphone audio and relevant note excerpts go to OpenAI while connected. Uses your saved API key.' });
+    root.createEl('p', { cls: 'fjg-vault-live-caption', text: 'Starting voice or sending text shares your messages and relevant note excerpts with OpenAI. Typing keeps the microphone off unless you turn it on. Uses your saved API key.' });
     this.status = root.createEl('p', { cls: 'fjg-vault-live-status', text: 'Microphone off — press Start conversation', attr: { role: 'status', 'aria-live': 'polite' } });
     this.coverage = root.createEl('p', { cls: 'fjg-vault-live-coverage', attr: { role: 'status' } });
     const controls = root.createDiv({ cls: 'fjg-vault-live-controls' });
@@ -42,6 +48,7 @@ class VaultVoicePanel {
     this.muteButton = controls.createEl('button', { text: 'Mute microphone', attr: { 'aria-pressed': 'false' } });
     this.muteButton.disabled = true;
     this.muteButton.addEventListener('click', () => {
+      if (this.session?.isTextOnly) { void this.session.enableMicrophone(); return; }
       this.muted = !this.muted; this.session?.mute(this.muted);
       this.muteButton.setText(this.muted ? 'Unmute microphone' : 'Mute microphone');
       this.muteButton.setAttribute('aria-pressed', String(this.muted));
@@ -53,7 +60,25 @@ class VaultVoicePanel {
       this.expandButton = controls.createEl('button', { text: 'Expand conversation', cls: 'fjg-vault-live-expand' });
       this.expandButton.addEventListener('click', () => this.collapse?.(false));
     }
-    this.audio = root.createEl('audio', { attr: { controls: '', autoplay: '', 'aria-label': 'Assistant voice playback' } });
+    this.audio = root.createEl('audio', { attr: { controls: '', autoplay: '', playsinline: '', 'aria-label': 'Assistant voice playback' } });
+    this.stopSpokenReplies = mountSpokenReplies(controls.createEl('button', { text: 'Speak replies', type: 'button' }), this.audio, true);
+    const type = controls.createEl('button', { text: 'Type a message', type: 'button', attr: { 'aria-expanded': 'false' } });
+    const composer = root.createEl('form', { cls: 'fjg-vault-live-composer' });
+    composer.hidden = true;
+    const label = composer.createEl('label', { text: 'Message to your vault assistant' });
+    this.textInput = label.createEl('textarea', { placeholder: 'Type your question or request…', attr: { 'aria-label': 'Message to your vault assistant', rows: '2', maxlength: '8000', enterkeyhint: 'send', autocapitalize: 'none' } });
+    this.sendButton = composer.createEl('button', { text: 'Send message', type: 'submit', cls: 'mod-cta' });
+    type.addEventListener('click', () => {
+      composer.hidden = !composer.hidden;
+      type.setAttribute('aria-expanded', String(!composer.hidden));
+      if (composer.hidden) this.textInput.blur(); else this.textInput.focus();
+    });
+    const submit = (event: Event) => { event.preventDefault(); void this.submitText(); };
+    composer.addEventListener('submit', submit);
+    this.sendButton.addEventListener('click', submit);
+    this.textInput.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) submit(event);
+    });
     this.transcript = root.createDiv({ cls: 'fjg-vault-live-transcript', attr: { role: 'log', 'aria-label': 'Conversation', 'aria-live': 'polite' } });
     this.transcript.createEl('p', { cls: 'fjg-vault-live-caption', text: 'Try: “Find my notes about summer planning” or “Add this thought to my meeting note.”' });
     if (!this.collapse) this.resultsHost = root.createDiv({ cls: 'fjg-vault-live-inline-results' });
@@ -65,9 +90,27 @@ class VaultVoicePanel {
     if (!(file instanceof TFile)) throw new Error('The note no longer exists.');
     return file;
   }
-  async start(): Promise<void> {
+  private async submitText(): Promise<void> {
+    if (this.closed || this.sendButton.disabled) return;
+    const text = this.textInput.value.trim();
+    if (!text) { this.status.setText('Type a message first.'); this.textInput.focus(); return; }
+    if (this.session?.active) this.sendText(text);
+    else { this.pendingText = text; await this.start(true); }
+  }
+  private sendText(text: string): void {
+    try {
+      this.lastText = undefined;
+      this.session!.sendText(text);
+      if (this.textInput.value.trim() === text) this.textInput.value = '';
+    } catch (error) { this.status.setText(error instanceof Error ? error.message : 'Could not send the message.'); }
+  }
+  private refreshSend(): void {
+    const state = this.status.dataset.state;
+    this.sendButton.disabled = state === 'connecting' || state === 'ending' || this.backendBusy;
+  }
+  async start(textOnly = false): Promise<void> {
     if (this.closed || this.startButton.disabled) return;
-    this.startButton.disabled = true; this.session?.dispose(); this.muted = false;
+    this.startButton.disabled = true; this.session?.dispose(); this.muted = false; this.backendBusy = false;
     this.inlineResults = undefined; this.resultsHost?.empty();
     this.muteButton.setText('Mute microphone'); this.muteButton.setAttribute('aria-pressed', 'false');
     this.lastSpeaker = ''; this.lastText = undefined;
@@ -93,17 +136,19 @@ class VaultVoicePanel {
     });
     session = new VaultLiveSession(this.audio, {
       state: (state, message) => this.setState(state, message),
+      busy: busy => { this.backendBusy = busy; if (!this.closed) this.refreshSend(); },
       transcript: (speaker, delta) => this.addTranscript(speaker, delta),
       execute: (name, args) => tools.execute(name, args)
     });
-    this.session = session; this.setState('connecting', 'Connecting… Please wait before speaking.');
+    this.session = session; this.setState('connecting', textOnly ? 'Connecting for typed messages… Microphone off.' : 'Connecting… Please wait before speaking.');
+    if (textOnly) session.prepareTextInput();
     try {
       const key = await this.plugin.resolveVoiceApiKey();
       if (this.closed || this.session !== session) return;
       const context = JSON.stringify({ vault: this.app.vault.getName(), local_date: new Date().toLocaleDateString('en-CA'),
         time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, selected_folder: this.voiceSelection.folder,
         selected_note: this.voiceSelection.note || this.app.workspace.getActiveFile()?.path || '', search_scope: 'Entire vault unless the user requests a folder' });
-      await session.start(key, this.plugin.settings.liveBackendModel, context);
+      await session.start(key, this.plugin.settings.liveBackendModel, context, textOnly);
     } catch { session.dispose(); this.setState('error', 'Could not load the saved OpenAI key. Check File Focus voice settings.'); }
   }
   private showResults(result: VaultSearchResult, request: VaultSearchRequest, session: VaultLiveSession, tools: VaultLiveTools): void {
@@ -127,7 +172,7 @@ class VaultVoicePanel {
 
   close(dispose = false): void {
     if (this.closed) return;
-    this.closed = true; this.resultsModal?.close(); this.session?.end();
+    this.closed = true; this.stopSpokenReplies?.(); this.resultsModal?.close(); this.session?.end();
     if (dispose) this.session?.dispose();
   }
   private setState(state: LiveState, message: string): void {
@@ -137,6 +182,12 @@ class VaultVoicePanel {
     this.status.setAttribute("aria-busy", String(state === "connecting"));
     this.startButton.disabled = ['connecting', 'connected', 'ending'].includes(state);
     this.muteButton.disabled = state !== 'connected'; this.endButton.disabled = !['connecting', 'connected'].includes(state);
+    this.muteButton.setText(this.session?.isTextOnly ? 'Turn on microphone' : this.muted ? 'Unmute microphone' : 'Mute microphone');
+    if (state === 'connected' && this.pendingText) {
+      const text = this.pendingText; this.pendingText = ''; this.sendText(text);
+    }
+    if (state === 'error' || state === 'ended') { this.pendingText = ''; this.backendBusy = false; }
+    this.refreshSend();
   }
   private addSource(path: string): void {
     if (this.closed || this.sourcePaths.has(path)) return;

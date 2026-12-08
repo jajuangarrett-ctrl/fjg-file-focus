@@ -1052,3 +1052,8 @@ svg.oz-folder-toggle path {
 .fjg-vault-live-pane .fjg-vault-search-list { max-height: none; overflow: visible; }
 .fjg-vault-live-pane .fjg-vault-search-list [aria-current="true"] { text-decoration: underline; font-weight: 700; }
 .fjg-vault-live-pane .fjg-vault-search-path { overflow-wrap: anywhere; }
+
+.fjg-vault-live-composer { margin: .5rem 0; }
+.fjg-vault-live-composer[hidden] { display: none !important; }
+.fjg-vault-live-composer textarea { display: block; width: 100%; margin: .25rem 0; resize: vertical; }
+.fjg-vault-live-modal audio[hidden], .fjg-vault-live-pane audio[hidden] { display: none !important; }

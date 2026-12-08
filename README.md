@@ -77,3 +77,7 @@ Live search ranks individual keywords and common word forms instead of requiring
 ### Universal Dashboard toolbar (0.3.4)
 
 The layout-dashboard button opens the currently selected folder in **FJG Universal Dashboard**. Install and enable `jajuangarrett-ctrl/universal-use-dashboard`. Unconfigured folders open its visual enable/settings panel. Normal folder navigation and the existing live voice button retain their behavior. The dashboard also reuses File Focus's `openVaultVoice` API with the current dashboard folder and optional note as context.
+
+### Silent Talk to Vault
+
+Choose **Type a message** and switch **Speak replies** off to read replies without audio. The preference is shared with the other FJG Talk to Vault panels on this device. Typed sessions leave the microphone off unless you turn it on. On desktop, chat stays on the left and opened results appear on the right.

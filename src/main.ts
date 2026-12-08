@@ -262,7 +262,10 @@ export default class FileTreeAlternativePlugin extends Plugin {
 
     openVaultVoice(selection = { folder: '', note: '' }): void {
         if (this.voiceUnloading) return;
-        if (!Platform.isMobile) {
+        const root = this.app.workspace.containerEl?.querySelector<HTMLElement>('.workspace-split.mod-root');
+        const win = root?.ownerDocument.defaultView;
+        const wide = !!root?.isConnected && !!win && Math.min(root.clientWidth, win.visualViewport?.width ?? win.innerWidth) >= 720;
+        if (this.desktopVoiceLeaf || !Platform.isMobile || (!this.vaultVoiceModal && wide)) {
             void this.openDesktopVaultVoice(selection);
             return;
         }
