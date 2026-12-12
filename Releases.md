@@ -1,3 +1,8 @@
+## 0.3.13 — Mobile More actions tap targets
+
+- Replace the mobile File Focus toolbar’s coordinate-positioned overflow menu with a scrollable dialog and full-width buttons. Desktop and other context menus are unchanged.
+- Verify the actual tap dispatch at compact and expanded widths in the mobile browser fixture. Physical Duo verification remains pending.
+
 ## 0.3.10 — Folder Navigator next to Home
 
 - Move the existing Open Folder Navigator button directly to the right of Home in the regular folder toolbar.

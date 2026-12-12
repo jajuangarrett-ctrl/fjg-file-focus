@@ -1057,3 +1057,24 @@ svg.oz-folder-toggle path {
 .fjg-vault-live-composer[hidden] { display: none !important; }
 .fjg-vault-live-composer textarea { display: block; width: 100%; margin: .25rem 0; resize: vertical; }
 .fjg-vault-live-modal audio[hidden], .fjg-vault-live-pane audio[hidden] { display: none !important; }
+
+/* Use normal DOM hit testing for mobile overflow actions. */
+.ffm-overflow-actions {
+    display: grid;
+    gap: 4px;
+    max-height: 60vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 3px;
+}
+.ffm-overflow-actions h3 { margin: .65em 0 .15em; }
+.ffm-overflow-actions button {
+    min-height: 44px;
+    width: 100%;
+    height: auto;
+    justify-content: flex-start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    touch-action: manipulation;
+}

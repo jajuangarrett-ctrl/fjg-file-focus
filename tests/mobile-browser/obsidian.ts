@@ -4,7 +4,7 @@ export class TFile extends TAbstractFile { basename=''; extension='md'; stat={ct
 export const Platform={isMobile:true,isTablet:true,isPhone:false,isIosApp:true};
 export class Notice { constructor(message:any){(window as any).notices.push(String(message));} }
 export class Component {load(){} unload(){}}
-export class Modal {app:any;contentEl=document.createElement('div');titleEl:any=document.createElement('div');constructor(app:any){this.app=app;}open(){(window as any).modals.push(this.constructor.name);}close(){}}
+export class Modal {app:any;contentEl=document.createElement('div');titleEl:any=document.createElement('div');constructor(app:any){this.app=app;}open(){(window as any).modals.push(this.constructor.name);if(this.titleEl.textContent==='File Focus actions'){const dialog=document.createElement('div');dialog.setAttribute('role','dialog');dialog.setAttribute('aria-label',this.titleEl.textContent);dialog.style.cssText='position:fixed;z-index:9999;top:0;left:0;right:0;background:white';dialog.append(this.contentEl);document.body.append(dialog);}}close(){this.contentEl.closest('[role=dialog]')?.remove();}}
 export class FuzzySuggestModal extends Modal {}
 export class PluginSettingTab {}
 export class Setting {}

@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useEffect, useRef, useState } from 'react';
-import { Menu, Notice, TFolder } from 'obsidian';
+import { Modal, Notice, TFolder } from 'obsidian';
 import { useRecoilState } from 'recoil';
 import * as state from 'recoil/pluginState';
 import FileTreeAlternativePlugin from 'main';
@@ -85,19 +85,38 @@ export function MobileNavigator({plugin}: {plugin: FileTreeAlternativePlugin}) {
         const action = fileActions.current.find(item => item.id === id);
         if (action) run(action, event); else new Notice('The navigator is still loading. Try again shortly.');
     };
-    const overflow = (event: React.MouseEvent) => {
-        const menu = new Menu();
-        const add = (title: string, action: () => unknown) => menu.addItem(item => item.setTitle(title).onClick(() => run({id:title,title,run:action},event)));
-        add('Browse subfolders', () => { setView('file'); if (pane.current) pane.current.scrollTop = 0; });
-        if (atRoot) add(rootFilesVisible ? 'Hide vault-root files' : 'Show vault-root files', () => setRootFilesVisible(value => !value));
-        add('Recent Notes', () => setView('recent'));
-        add('Jump to vault root', () => navigate(plugin.app.vault.getRoot()));
+    const overflow = () => {
+        const modal = new Modal(plugin.app);
+        modal.titleEl.textContent = 'File Focus actions';
+        const doc = modal.contentEl.ownerDocument;
+        const list = doc.createElement('div');
+        list.className = 'ffm-overflow-actions';
+        modal.contentEl.append(list);
+        const add = (action: MobileAction) => {
+            const button = doc.createElement('button');
+            button.type = 'button';
+            button.textContent = action.title;
+            list.append(button);
+            button.addEventListener('click', event => {
+                modal.close();
+                run(action, event);
+            });
+        };
+        const command = (title: string, action: () => unknown) => add({id:title,title,run:action});
+        command('Browse subfolders', () => { setView('file'); if (pane.current) pane.current.scrollTop = 0; });
+        if (atRoot) command(rootFilesVisible ? 'Hide vault-root files' : 'Show vault-root files', () => setRootFilesVisible(value => !value));
+        command('Recent Notes', () => setView('recent'));
+        command('Jump to vault root', () => navigate(plugin.app.vault.getRoot()));
         const sections: [string, MobileAction[]][] = [['Folders', folderActions.current], ['Notes', fileActions.current.filter(a => !['search','new-note'].includes(a.id))]];
         for (const [label, actions] of sections) {
-            menu.addSeparator(); menu.addItem(item => item.setTitle(label).setDisabled(true));
-            for (const action of actions.filter(a => a.visible !== false)) menu.addItem(item => item.setTitle(action.title).onClick(e => run(action, e)));
+            const visible = actions.filter(action => action.visible !== false);
+            if (!visible.length) continue;
+            const heading = doc.createElement('h3');
+            heading.textContent = label;
+            list.append(heading);
+            visible.forEach(add);
         }
-        menu.showAtPosition({x:event.clientX,y:event.clientY});
+        modal.open();
     };
     const toolbar = <div className={`ffm-toolbar${plugin.settings.fixedHeaderInFileList ? ' ffm-toolbar-fixed' : ''}`} role="toolbar" aria-label="File Focus">
         <button className="ffm-back" aria-label={`Back from ${path || 'vault root'}. Hold to jump to root.`} title={path || 'Vault root'} onClick={goBack} onContextMenu={e => {e.preventDefault();navigate(plugin.app.vault.getRoot());}} {...backPress}><Icons.FaArrowCircleLeft/><span>{focusMode ? view : (path?.split('/').pop() || plugin.app.vault.getName())}</span></button>
