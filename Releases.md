@@ -1,3 +1,9 @@
+## 0.3.15 — Separate Talk to Vault model settings
+
+- **Find files** and **Answer with sources** now default to gpt-6.3-astra with High reasoning. The previous stock Terra Find files profile upgrades; other custom model choices survive. You can still choose Terra and Model default manually.
+- Under **Settings → FJG File Focus → Talk to Vault**, change each model and effort independently. Higher reasoning can refine a lookup using the same tools and scope; it does not add new note or attachment access. Unsupported model/effort choices stop with an error instead of falling back.
+- GPT-Live-1, the existing API key, and Answer mode's read-only source validation are unchanged. Verified request payloads with a synthetic HTTP/WebRTC boundary; no live API or microphone test.
+
 ## 0.3.14 — Answer with sources
 
 - Add a Talk to Vault mode selector on the desktop chat and mobile presentation. **Find files** is the default and keeps current navigation. **Answer with sources** is read-only and shows a written answer with checked quotes and clickable source notes without opening them automatically.

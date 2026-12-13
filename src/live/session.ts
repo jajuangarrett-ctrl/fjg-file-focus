@@ -1,6 +1,7 @@
 import { Platform, requestUrl } from "obsidian";
 import { LiveToolLoop } from "./tool-loop";
 import { voiceFailure } from "./failure";
+import { resolveAnswerBackend, resolveReasoning, type AnswerReasoning } from "./answer-settings";
 import { answerBackendInstructions, ANSWER_TOOLS, ANSWER_VOICE_INSTRUCTIONS, backendInstructions, LIVE_INSTRUCTIONS, LIVE_TOOLS, type VaultConversationMode } from "./vault-tools";
 
 export type LiveState = "idle" | "connecting" | "connected" | "ending" | "ended" | "error";
@@ -13,10 +14,21 @@ export interface LiveCallbacks {
   execute: (name: string, args: string, id: string) => Promise<unknown>;
 }
 
-export function liveRequest(sdp: string, backendModel: string, context: string, mode: VaultConversationMode = "find") {
-  return { session: { model: "gpt-live-1", instructions: mode === "answer" ? ANSWER_VOICE_INSTRUCTIONS : LIVE_INSTRUCTIONS,
-    delegation: { type: "responses", responses: { model: backendModel, instructions: mode === "answer" ? answerBackendInstructions(context) : backendInstructions(context),
-      tools: mode === "answer" ? ANSWER_TOOLS : LIVE_TOOLS, tool_choice: "auto", parallel_tool_calls: false, max_output_tokens: 1800 } } },
+export function liveRequest(sdp: string, backendModel: string, context: string, mode: VaultConversationMode = "find",
+    answerOptions: { model?: string; reasoning?: AnswerReasoning } = {}, findReasoning: AnswerReasoning = "default") {
+  const answer = mode === "answer";
+  const config = resolveAnswerBackend(answerOptions.model, answerOptions.reasoning);
+  const effort = answer ? config.reasoning : resolveReasoning(findReasoning, "default");
+  return { session: { model: "gpt-live-1", instructions: answer ? ANSWER_VOICE_INSTRUCTIONS : LIVE_INSTRUCTIONS,
+    delegation: { type: "responses", responses: {
+      model: answer ? config.model : backendModel,
+      instructions: answer ? answerBackendInstructions(context) : backendInstructions(context),
+      tools: answer ? ANSWER_TOOLS : LIVE_TOOLS,
+      tool_choice: "auto",
+      parallel_tool_calls: false,
+      max_output_tokens: answer || effort !== "default" ? 6000 : 1800,
+      ...(effort !== "default" ? { reasoning: { effort } } : {}),
+    } } },
     transport: { type: "webrtc", sdp } };
 }
 
@@ -123,7 +135,8 @@ export class VaultLiveSession {
     return destination.stream;
   }
 
-  async start(apiKey: string, backendModel: string, context: string, textOnly = false): Promise<void> {
+  async start(apiKey: string, backendModel: string, context: string, textOnly = false,
+      answerOptions: { model?: string; reasoning?: AnswerReasoning } = {}, findReasoning: AnswerReasoning = "default"): Promise<void> {
     if (this.disposed) return;
     this.textOnly = textOnly;
     this.callbacks.state("connecting", textOnly ? "Connecting for typed messages… Microphone off." : "Connecting… Please wait before speaking.");
@@ -172,12 +185,12 @@ export class VaultLiveSession {
       this.timer = setTimeout(() => this.fail("Voice connection timed out. Check your network and API model access, then try again."), 30000);
       const response = await requestUrl({ url: "https://api.openai.com/v1/live/sessions", method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify(liveRequest(sdp, backendModel, context, this.mode)), throw: false });
+        body: JSON.stringify(liveRequest(sdp, backendModel, context, this.mode, answerOptions, findReasoning)), throw: false });
       if (this.disposed) return;
       if (response.status >= 400) {
         let error: { code?: unknown; type?: unknown } | undefined;
         try { error = response.json?.error; } catch { /* Non-JSON failures still report status safely. */ }
-        throw new Error(`Voice connection failed (HTTP ${response.status}). ${voiceFailure(response.status, error)}`);
+        throw new Error(`Voice connection failed (HTTP ${response.status}). ${voiceFailure(response.status, error, this.mode)}`);
       }
       let answer: unknown;
       try { answer = response.json?.transport?.sdp; } catch { /* Do not expose a provider response body. */ }
@@ -265,7 +278,7 @@ export class VaultLiveSession {
       this.dispose();
       this.callbacks.state("ended", "Conversation ended.");
     } else if (event.type === "error") {
-      this.fail(`${voiceFailure(undefined, event.error)} Ended the connection; saved changes remain saved.`);
+      this.fail(`${voiceFailure(undefined, event.error, this.mode)} Ended the connection; saved changes remain saved.`);
     } else if (["session.input_transcript.delta", "session.output_transcript.delta"].includes(event.type) && typeof event.delta === "string") {
       if (event.type === 'session.output_transcript.delta') this.nextSpeechIsNew = true;
       if (event.type === 'session.input_transcript.delta' && event.delta.trim()) {
@@ -278,7 +291,7 @@ export class VaultLiveSession {
       }
       this.callbacks.transcript(event.type === "session.input_transcript.delta" ? "You" : "Assistant", event.delta);
     } else if (event.type === "response.event" && event.event?.type === "response.failed") {
-      this.fail(`The vault assistant failed. ${voiceFailure(undefined, event.event.response?.error)} Saved changes remain saved.`);
+      this.fail(`The vault assistant failed. ${voiceFailure(undefined, event.event.response?.error, this.mode)} Saved changes remain saved.`);
     } else if (event.type === "response.event" && this.sessionStarted && !this.ending) {
       // Lifecycle events can arrive before the phone's audio warm-up completes.
       // Preserve their order, but allow no vault tool execution until active.

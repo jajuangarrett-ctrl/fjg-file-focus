@@ -32,3 +32,8 @@ export class ItemView {
 export class Plugin {
   constructor(public app: any) {}
 }
+
+export const requestUrl = async (request: { url: string; body: string }) => {
+  (window as any).syntheticVoiceRequests.push({ url: request.url, body: JSON.parse(request.body) });
+  return { status: 403, json: { error: { code: 'model_not_available' } } };
+};

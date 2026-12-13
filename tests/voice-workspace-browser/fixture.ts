@@ -7,6 +7,29 @@ import { VAULT_VOICE_VIEW_TYPE } from '../../src/live/desktop-workspace';
 
 const w = window as any;
 w.notices = []; w.modals = [];
+w.syntheticVoiceRequests = [];
+w.installSyntheticVoiceTransport = () => {
+  const tracks = [{ stop() {} }];
+  const fakeStream = { getTracks: () => tracks, getAudioTracks: () => tracks };
+  w.AudioContext = class {
+    state = 'running';
+    createMediaStreamDestination() { return { stream: fakeStream }; }
+    createOscillator() { return { connect() {}, start() {}, stop() {} }; }
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
+    async resume() {}
+    async close() {}
+  };
+  w.RTCPeerConnection = class {
+    iceGatheringState = 'complete';
+    localDescription = { sdp: 'fixture-sdp' };
+    addEventListener() {}
+    createDataChannel() { return { addEventListener() {}, close() {} }; }
+    addTrack() {}
+    async createOffer() { return {}; }
+    async setLocalDescription() {}
+    close() {}
+  };
+};
 const stage = document.getElementById('workspace')!;
 type Group = { node: HTMLElement; leaves: Leaf[]; shown?: Leaf };
 const group = (): Group => ({ node: document.createElement('section'), leaves: [] });
@@ -117,7 +140,7 @@ app.plugins = { getPlugin: (id: string) => id === 'fjg-task-manager' && objectiv
   resolveVoiceObjective: (file: TFile) => file === files.get(objectivePath) ? 'objective-1' : undefined,
   showVoiceObjective: (leaf: Leaf, objectiveId: string) => leaf.setViewState({ type: 'fjg-task-manager-objective-card', state: { objectiveId } }),
 } : undefined };
-app.vault = { getAbstractFileByPath: (path: string) => files.get(path) };
+app.vault = { getName: () => 'Fixture Vault', getAbstractFileByPath: (path: string) => files.get(path) };
 app.viewRegistry = { getTypeByExtension: (ext: string) => ext === 'md' ? 'markdown' : undefined };
 const plugin = new FileFocusPlugin(app, {} as any);
 const launch = () => plugin.openVaultVoice();
@@ -126,6 +149,23 @@ document.getElementById('command-launch')!.addEventListener('click', launch);
 
 let session: any;
 w.voiceFixture = {
+  async findProfile(saved: unknown) {
+    (plugin as any).loadData = async () => saved;
+    await plugin.loadSettings();
+    return { model: plugin.settings.liveBackendModel, reasoning: plugin.settings.liveFindReasoning, version: plugin.settings.liveFindProfileVersion };
+  },
+  installTransport() {
+    w.installSyntheticVoiceTransport();
+    plugin.resolveVoiceApiKey = async () => 'fixture-key-never-sent';
+  },
+  configureFind(model: string, reasoning: 'high' | 'default') {
+    plugin.settings.liveBackendModel = model;
+    plugin.settings.liveFindReasoning = reasoning;
+  },
+  configureAnswer(model: string, reasoning: 'low' | 'default') {
+    plugin.settings.liveAnswerBackendModel = model;
+    plugin.settings.liveAnswerReasoning = reasoning;
+  },
   answerTools: () => liveRequest('synthetic-sdp', 'synthetic-model', '{}', 'answer').session.delegation.responses.tools.map(tool => tool.name),
   async publishFixture(insufficient = false) {
     const panel = (plugin as any).desktopVoiceLeaf.view.panel;

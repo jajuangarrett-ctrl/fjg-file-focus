@@ -1,3 +1,4 @@
+import { FIND_PROFILE_VERSION, resolveFindBackend } from './live/answer-settings';
 import { Plugin, addIcon, TAbstractFile, TFile, TFolder, Notice, Platform, WorkspaceLeaf } from 'obsidian';
 import { FileTreeView } from './FileTreeView';
 import { ZoomInIcon, ZoomOutIcon, ZoomOutDoubleIcon, LocationIcon, SpaceIcon } from './utils/icons';
@@ -240,7 +241,12 @@ export default class FileTreeAlternativePlugin extends Plugin {
 
     async loadSettings() {
         const data = await this.loadData();
-        this.settings = Object.assign({}, DEFAULT_SETTINGS, data);
+        const find = resolveFindBackend(data?.liveBackendModel, data?.liveFindReasoning, data?.liveFindProfileVersion);
+        this.settings = Object.assign({}, DEFAULT_SETTINGS, data, {
+            liveBackendModel: find.model,
+            liveFindReasoning: find.reasoning,
+            liveFindProfileVersion: FIND_PROFILE_VERSION,
+        });
         this.settings.focusMaxRecentFiles = Number.isFinite(this.settings.focusMaxRecentFiles)
             ? Math.max(1, this.settings.focusMaxRecentFiles)
             : DEFAULT_SETTINGS.focusMaxRecentFiles;

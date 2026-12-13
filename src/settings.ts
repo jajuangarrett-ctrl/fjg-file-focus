@@ -3,6 +3,7 @@ import { PluginSettingTab, Setting, App, Notice } from 'obsidian';
 import { LocalStorageHandler } from '@ozntel/local-storage-handler';
 import { eventTypes } from 'utils/types';
 import { DEFAULT_MOBILE_PERFORMANCE_MODE } from './mobilePerformance';
+import { DEFAULT_ANSWER_MODEL, DEFAULT_ANSWER_REASONING, DEFAULT_FIND_MODEL, DEFAULT_FIND_REASONING, FIND_PROFILE_VERSION, resolveAnswerBackend, resolveReasoning, type AnswerReasoning } from './live/answer-settings';
 
 type FolderIcon = 'default' | 'box-folder' | 'icomoon' | 'typicon' | 'circle-gg';
 export type SortType = 'name' | 'last-update' | 'created' | 'file-size';
@@ -15,6 +16,10 @@ const DEFAULT_EXCLUDED_FOLDERS = ['AI Team/_codex_task_logs', 'Artifacts/Agent M
 export interface FileTreeAlternativePluginSettings {
     liveApiKey: string;
     liveBackendModel: string;
+    liveFindReasoning: AnswerReasoning;
+    liveFindProfileVersion: number;
+    liveAnswerBackendModel: string;
+    liveAnswerReasoning: AnswerReasoning;
     openViewOnStart: boolean;
     mobilePerformanceMode: boolean;
     mobileOptimizedLayout: boolean;
@@ -56,7 +61,11 @@ export interface FileTreeAlternativePluginSettings {
 
 export const DEFAULT_SETTINGS: FileTreeAlternativePluginSettings = {
     liveApiKey: '',
-    liveBackendModel: 'gpt-5.6-terra',
+    liveBackendModel: DEFAULT_FIND_MODEL,
+    liveFindReasoning: DEFAULT_FIND_REASONING,
+    liveFindProfileVersion: FIND_PROFILE_VERSION,
+    liveAnswerBackendModel: DEFAULT_ANSWER_MODEL,
+    liveAnswerReasoning: DEFAULT_ANSWER_REASONING,
     openViewOnStart: true,
     mobilePerformanceMode: DEFAULT_MOBILE_PERFORMANCE_MODE,
     mobileOptimizedLayout: false,
@@ -118,14 +127,36 @@ export class FileTreeAlternativePluginSettingsTab extends PluginSettingTab {
         new Setting(containerEl).setName('Mobile toolbar shortcut').setDesc('Choose the quick-access button beside New note. Both actions remain in More actions. Used only with mobile optimization.').addDropdown(dropdown => dropdown.addOption('recent','Recent notes').addOption('folder-navigator','Folder Navigator').setValue(this.plugin.settings.mobileToolbarShortcut).onChange(async (value:'recent'|'folder-navigator')=>{
             this.plugin.settings.mobileToolbarShortcut=value; await this.plugin.saveSettings(); this.refreshView();
         }));
+        containerEl.createEl('h2', { text: 'Talk to Vault' });
         new Setting(containerEl).setName('Vault voice API key').setDesc('Optional. Leave empty to reuse the OpenAI key already saved by FJG Objective Manager on this device.')
             .addText((text) => { text.inputEl.type = 'password'; text.setValue(this.plugin.settings.liveApiKey).onChange(async (value) => {
                 this.plugin.settings.liveApiKey = value.trim(); await this.plugin.saveSettings();
             }); });
-        new Setting(containerEl).setName('Vault voice backend model').setDesc('GPT-Live-1 handles speech; this model searches and edits notes.')
-            .addText((text) => text.setValue(this.plugin.settings.liveBackendModel).onChange(async (value) => {
-                this.plugin.settings.liveBackendModel = value.trim() || 'gpt-5.6-terra'; await this.plugin.saveSettings();
+        new Setting(containerEl).setName('Find files model').setDesc(`Default: ${DEFAULT_FIND_MODEL}. Handles file searches and edits in Find files. Clear this field to restore the default. GPT-Live-1 still handles speech in both modes.`)
+            .addText((text) => text.setPlaceholder(DEFAULT_FIND_MODEL).setValue(this.plugin.settings.liveBackendModel).onChange(async (value) => {
+                this.plugin.settings.liveBackendModel = value.trim() || DEFAULT_FIND_MODEL; await this.plugin.saveSettings();
             }));
+
+        new Setting(containerEl).setName('Find files reasoning effort').setDesc('Default: High for more thorough lookups. Choose Model default to omit an explicit effort. Uses the same vault search scope.')
+            .addDropdown(dropdown => dropdown.addOption('default', 'Model default').addOption('low', 'Low')
+                .addOption('medium', 'Medium').addOption('high', 'High').setValue(resolveReasoning(this.plugin.settings.liveFindReasoning, DEFAULT_FIND_REASONING))
+                .onChange(async value => {
+                    this.plugin.settings.liveFindReasoning = resolveReasoning(value, DEFAULT_FIND_REASONING);
+                    await this.plugin.saveSettings();
+                }));
+        const answerBackend = resolveAnswerBackend(this.plugin.settings.liveAnswerBackendModel, this.plugin.settings.liveAnswerReasoning);
+        new Setting(containerEl).setName('Answer with sources model').setDesc(`Default: ${DEFAULT_ANSWER_MODEL}. Uses your existing OpenAI key. Leave blank to restore the default. An unavailable model returns an error rather than switching models.`)
+            .addText(text => text.setPlaceholder(DEFAULT_ANSWER_MODEL).setValue(answerBackend.model).onChange(async value => {
+                this.plugin.settings.liveAnswerBackendModel = resolveAnswerBackend(value, answerBackend.reasoning).model;
+                await this.plugin.saveSettings();
+            }));
+        new Setting(containerEl).setName('Answer with sources reasoning effort').setDesc('Default: High. Choose Model default to omit an explicit effort. Use an effort your selected model supports.')
+            .addDropdown(dropdown => dropdown.addOption('default', 'Model default').addOption('low', 'Low')
+                .addOption('medium', 'Medium').addOption('high', 'High').setValue(answerBackend.reasoning)
+                .onChange(async value => {
+                    this.plugin.settings.liveAnswerReasoning = resolveAnswerBackend(answerBackend.model, value).reasoning;
+                    await this.plugin.saveSettings();
+                }));
 
         let lsh = new LocalStorageHandler({});
 

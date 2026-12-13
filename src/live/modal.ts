@@ -165,7 +165,10 @@ class VaultVoicePanel {
       const context = JSON.stringify({ vault: this.app.vault.getName(), local_date: new Date().toLocaleDateString('en-CA'),
         time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone, selected_folder: this.voiceSelection.folder,
         selected_note: this.voiceSelection.note || this.app.workspace.getActiveFile()?.path || '', search_scope: 'Entire vault unless the user requests a folder' });
-      await session.start(key, this.plugin.settings.liveBackendModel, context, textOnly);
+      await session.start(key, this.plugin.settings.liveBackendModel, context, textOnly, {
+        model: this.plugin.settings.liveAnswerBackendModel,
+        reasoning: this.plugin.settings.liveAnswerReasoning,
+      }, this.plugin.settings.liveFindReasoning);
     } catch { session.dispose(); this.setState('error', 'Could not load the saved OpenAI key. Check File Focus voice settings.'); }
   }
   private showResults(result: VaultSearchResult, request: VaultSearchRequest, session: VaultLiveSession, tools: VaultLiveTools): void {
