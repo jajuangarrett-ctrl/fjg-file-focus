@@ -1,3 +1,4 @@
+import { mountChatControls, mountCopyAnswer } from "./chat-controls";
 import { mountSpokenReplies } from "./spoken-replies";
 import { OBJECTIVE_CARD_VIEW, objectiveCardFor, type OpenedVaultResult } from './objective-card';
 import { ItemView, Modal, TFile, type App, type WorkspaceLeaf } from 'obsidian';
@@ -57,9 +58,9 @@ class VaultVoicePanel {
     this.modeHelp = root.createEl('p', { cls: 'fjg-vault-live-caption fjg-vault-live-mode-help' });
     this.paintMode(false);
     root.createEl('p', { cls: 'fjg-vault-live-caption', text: 'Starting voice or sending text shares your messages and relevant note excerpts with OpenAI. Typing keeps the microphone off unless you turn it on. Uses your saved API key.' });
-    this.status = root.createEl('p', { cls: 'fjg-vault-live-status', text: 'Microphone off — press Start conversation', attr: { role: 'status', 'aria-live': 'polite' } });
+    const { actions: chatActions, status, controls } = mountChatControls(root, 'fjg-vault-live-status', "fjg-vault-live-controls", 'Microphone off — press Start conversation');
+    this.status = status;
     this.coverage = root.createEl('p', { cls: 'fjg-vault-live-coverage', attr: { role: 'status' } });
-    const controls = root.createDiv({ cls: 'fjg-vault-live-controls' });
     this.startButton = controls.createEl('button', { text: 'Start conversation', cls: 'mod-cta' });
     this.startButton.addEventListener('click', () => void this.start());
     this.muteButton = controls.createEl('button', { text: 'Mute microphone', attr: { 'aria-pressed': 'false' } });
@@ -79,7 +80,7 @@ class VaultVoicePanel {
     }
     this.audio = root.createEl('audio', { attr: { controls: '', autoplay: '', playsinline: '', 'aria-label': 'Assistant voice playback' } });
     this.stopSpokenReplies = mountSpokenReplies(controls.createEl('button', { text: 'Speak replies', type: 'button' }), this.audio, true);
-    const type = controls.createEl('button', { text: 'Type a message', type: 'button', attr: { 'aria-expanded': 'false' } });
+    const type = chatActions.createEl('button', { text: 'Type a message', type: 'button', attr: { 'aria-expanded': 'false' } });
     const composer = root.createEl('form', { cls: 'fjg-vault-live-composer' });
     composer.hidden = true;
     const label = composer.createEl('label', { text: 'Message to your vault assistant' });
@@ -224,7 +225,9 @@ class VaultVoicePanel {
   private renderGroundedAnswer(result: GroundedAnswer): void {
     if (this.closed || this.mode !== 'answer') return;
     const card = this.transcript.createEl('section', { cls: 'fjg-vault-live-grounded-answer', attr: { 'aria-label': result.sources.length ? 'Answer with sources' : 'Not enough evidence' } });
-    card.createEl('strong', { text: result.sources.length ? 'Answer with sources' : 'Not enough evidence' });
+    const head = card.createDiv({ cls: 'fjg-chat-answer-heading' });
+    head.createEl('strong', { text: result.sources.length ? 'Answer with sources' : 'Not enough evidence' });
+    if (result.answer.trim()) mountCopyAnswer(head, result.answer, result.sources.map(({ path, quote }) => ({ label: path, quote })));
     card.createEl('p', { text: result.answer, cls: 'fjg-vault-live-answer-text' });
     if (result.sources.length) {
       const sources = card.createEl('ol', { cls: 'fjg-vault-live-citations', attr: { 'aria-label': 'Cited sources' } });

@@ -109,6 +109,18 @@ async function main() {
     const answerCard = pane.getByRole('region', { name: 'Answer with sources', exact: true });
     await answerCard.waitFor();
     assert.match(await answerCard.innerText(), /March 4/);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', {configurable:true, value:{writeText:async()=>{throw Error('Clipboard disabled');}}});
+      document.execCommand = () => false;
+    });
+    await pane.getByRole('button',{name:'Hide controls',exact:true}).click();
+    assert.equal(await pane.getByRole('group',{name:'Conversation controls'}).count(),0);
+    assert.ok(await pane.getByRole('button',{name:'Type a message',exact:true}).isVisible());
+    await answerCard.getByRole('button',{name:'Copy answer'}).click();
+    assert.match(await answerCard.getByRole('textbox',{name:'Answer with sources to copy'}).inputValue(),/March 4[\s\S]*Sources[\s\S]*A\.md/);
+    await pane.getByRole('button',{name:'Show controls',exact:true}).click();
+    assert.ok(await pane.getByRole('group',{name:'Conversation controls'}).isVisible());
+
     assert.deepEqual((await state()).requests, beforeAnswer);
     await answerCard.getByRole('button', { name: 'Open cited source A.md', exact: true }).click();
     await page.getByRole('article').filter({ hasText: 'Native note: A.md' }).waitFor();
