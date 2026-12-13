@@ -1,22 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canRead, editBody, noteRevision, vaultPath, VaultLiveTools, type VaultPort } from '../src/live/vault-tools.ts';
+import { ANSWER_TOOLS, answerBackendInstructions, LIVE_TOOLS, canRead, editBody, noteRevision, vaultPath, VaultLiveTools, type GroundedAnswer, type VaultConversationMode, type VaultPort } from '../src/live/vault-tools.ts';
 
-function fixture(initial: Record<string, string> = {}) {
+function fixture(initial: Record<string, string> = {}, mode: VaultConversationMode = 'find') {
   const files = new Map(Object.entries(initial));
   let active = true;
-  const changes: string[] = []; const sources: string[] = [];
+  const changes: string[] = []; const sources: string[] = []; const opened: string[] = []; const answers: GroundedAnswer[] = [];
   const port: VaultPort = {
     files: () => [...files].map(([path, text]) => ({ path, size: text.length })),
     read: async (path) => { if (!files.has(path)) throw Error('Missing'); return files.get(path)!; },
     create: async (path, content) => { if (files.has(path)) throw Error('Exists'); files.set(path, content); },
     process: async (path, change) => { files.set(path, change(files.get(path)!)); },
     exists: (path) => files.has(path) || ['Notes', 'Other'].includes(path),
-    open: async () => {}
+    open: async path => { opened.push(path); }
   };
-  const tools = new VaultLiveTools(port, () => active, (path) => changes.push(path), (path) => sources.push(path));
+  const tools = new VaultLiveTools(port, () => active, (path) => changes.push(path), (path) => sources.push(path), undefined, mode, answer => answers.push(answer));
   const call = (name: string, args: unknown) => tools.execute(name, JSON.stringify(args));
-  return { files, port, tools, call, changes, sources, stop: () => { active = false; } };
+  return { files, port, tools, call, changes, sources, opened, answers, stop: () => { active = false; } };
 }
 
 test('vault search covers folders, returns exact source paths and excludes hidden configuration and credentials', async () => {
@@ -86,4 +86,62 @@ test('ranked search scans beyond early matches, respects deep scope and reports 
  assert.equal(scoped.matches.length,1);assert.equal(scoped.skipped_this_page,1);assert.match(scoped.coverage,/Z\/Deep/);
  const page=await f.call('search_vault',{query:'budget',folder:'Early',mode:'contents',offset:440}) as any;
  assert.equal(page.matches.length,10);assert.equal(page.next_offset,null);assert.equal(page.scanned_files,450);
+});
+
+const demoPath = 'Notes/Workshop.md';
+const quote = 'The workshop starts on March 4.';
+const propose = (path = demoPath, excerpt = quote, offset = 0) => ({ answer: 'March 4.', sources: [{ path, quote: excerpt, offset }] });
+
+test('answer mode publishes only read-only tools and tells the model to acknowledge gaps', () => {
+  assert.deepEqual(ANSWER_TOOLS.map(tool => tool.name), ['search_vault', 'read_note', 'publish_answer']);
+  assert.ok(LIVE_TOOLS.some(tool => tool.name === 'open_note'));
+  assert.match(answerBackendInstructions('{}'), /do not guess/i);
+});
+
+test('answer mode only cites exact quotes from a page read for the current question', async () => {
+  const f = fixture({ [demoPath]: quote, 'Notes/Wrong.md': quote }, 'answer');
+  await f.call('search_vault', { query: 'workshop', folder: '', offset: 0, mode: 'contents' });
+  await assert.rejects(f.call('publish_answer', propose()), /Read each cited page/);
+  await f.call('read_note', { path: demoPath, offset: 0 });
+  await assert.rejects(f.call('publish_answer', propose('Notes/Wrong.md')), /Read each cited page/);
+  await assert.rejects(f.call('publish_answer', propose(demoPath, 'The workshop starts on May 4.')), /did not match/);
+  await assert.rejects(f.call('publish_answer', propose(demoPath, quote, 5)), /Read each cited page/);
+  assert.deepEqual(f.answers, []);
+  await f.call('publish_answer', propose());
+  assert.deepEqual(f.answers, [{ answer: 'March 4.', sources: [{ path: demoPath, quote }] }]);
+  assert.deepEqual(f.sources, []); assert.deepEqual(f.opened, []);
+  await assert.rejects(f.call('publish_answer', propose()), /already shown/);
+  f.tools.beginQuestion();
+  await assert.rejects(f.call('publish_answer', propose()), /Read each cited page/);
+});
+
+test('answer mode cannot write or automatically open files, even if the backend attempts it', async () => {
+  const f = fixture({ [demoPath]: quote }, 'answer');
+  for (const operation of ['open_note', 'edit_note', 'create_note']) {
+    await assert.rejects(f.call(operation, { path: demoPath }), /read-only/);
+  }
+  assert.deepEqual(f.changes, []); assert.deepEqual(f.opened, []);
+  assert.equal(f.files.get(demoPath), quote);
+  await assert.rejects(fixture().call('publish_answer', propose()), /Unknown vault tool/);
+});
+
+test('answer mode rejects stale notes and safely renders an insufficient-evidence result', async () => {
+  const f = fixture({ [demoPath]: quote }, 'answer');
+  await f.call('read_note', { path: demoPath, offset: 0 });
+  f.files.set(demoPath, quote + ' Rescheduled?');
+  await assert.rejects(f.call('publish_answer', propose()), /source changed/);
+  await assert.rejects(f.call('publish_answer', { answer: 'Unsupported', sources: [] }), /supporting quotes/);
+  await f.call('publish_answer', { answer: '', sources: [] });
+  assert.equal(f.answers.length, 1);
+  assert.match(f.answers[0].answer, /could not find enough evidence/);
+  assert.deepEqual(f.answers[0].sources, []);
+});
+
+test('a new question prevents an in-flight answer from appearing under the wrong question', async () => {
+  const f = fixture({ [demoPath]: quote }, 'answer');
+  await f.call('read_note', { path: demoPath, offset: 0 });
+  const originalRead = f.port.read;
+  f.port.read = async path => { f.tools.beginQuestion(); return originalRead(path); };
+  await assert.rejects(f.call('publish_answer', propose()), /question changed/);
+  assert.deepEqual(f.answers, []);
 });

@@ -1078,3 +1078,21 @@ svg.oz-folder-toggle path {
     text-align: left;
     touch-action: manipulation;
 }
+
+/* File search and read-only vault answers share the same conversation panel. */
+.fjg-vault-live-mode { display: flex; flex-wrap: wrap; gap: 6px; }
+.fjg-vault-live-mode button, .fjg-vault-live-citations button {
+  min-height: 36px; height: auto; white-space: normal; text-align: start;
+  overflow-wrap: anywhere; max-width: 100%; touch-action: manipulation;
+}
+.fjg-vault-live-mode button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--interactive-accent); font-weight: 650; }
+.fjg-vault-live-mode-help { margin-block: 4px 10px; }
+.fjg-vault-live-grounded-answer { margin-block: 8px; padding: 8px 10px; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m, 8px); overflow-wrap: anywhere; }
+.fjg-vault-live-answer-text, .fjg-vault-live-grounded-answer blockquote { white-space: pre-wrap; }
+.fjg-vault-live-citations { margin-block: 6px 0; padding-inline-start: 22px; }
+.fjg-vault-live-citations li { margin-block: 6px; }
+.fjg-vault-live-citation-path { display: block; color: var(--text-muted); font-size: var(--font-ui-smaller); }
+.fjg-vault-live-grounded-answer blockquote { margin: 4px 0 6px; padding-inline-start: 8px; border-inline-start: 2px solid var(--background-modifier-border); }
+@media (pointer: coarse) {
+  .fjg-vault-live-mode button, .fjg-vault-live-citations button { min-height: 44px; }
+}

@@ -3,7 +3,7 @@ import { OBJECTIVE_CARD_VIEW, objectiveCardFor, type OpenedVaultResult } from '.
 import { ItemView, Modal, TFile, type App, type WorkspaceLeaf } from 'obsidian';
 import type FileTreeAlternativePlugin from '../main';
 import { VaultLiveSession, type LiveState } from './session';
-import { VaultLiveTools, type VaultPort, type VaultSearchRequest, type VaultSearchResult } from './vault-tools';
+import { VaultLiveTools, type GroundedAnswer, type VaultConversationMode, type VaultPort, type VaultSearchRequest, type VaultSearchResult } from './vault-tools';
 import { VaultSearchResultsList, VaultSearchResultsModal } from './search-results';
 import { DesktopVoiceNotePane, hasDesktopVoiceFileView, SupersededVoiceNavigation, UnsupportedVoiceNote, VAULT_VOICE_VIEW_TYPE } from './desktop-workspace';
 
@@ -30,6 +30,9 @@ class VaultVoicePanel {
   private resultsModal?: VaultSearchResultsModal;
   private inlineResults?: VaultSearchResultsList;
   private resultsHost?: HTMLElement;
+  private mode: VaultConversationMode = 'find';
+  private modeButtons: Array<[VaultConversationMode, HTMLButtonElement]> = [];
+  private modeHelp!: HTMLElement;
   private lastSpeaker = '';
   private lastText?: HTMLElement;
   constructor(private app: App, private plugin: FileTreeAlternativePlugin,
@@ -38,7 +41,21 @@ class VaultVoicePanel {
     private collapse?: (compact: boolean) => void) {}
 
   mount(root: HTMLElement): void {
-    root.createEl('p', { cls: 'fjg-vault-live-intro', text: 'Ask about your notes, capture a thought, or say what to update. Clear edits save immediately.' });
+    const selector = root.createDiv({ cls: 'fjg-vault-live-mode', attr: { role: 'group', 'aria-label': 'Talk to Vault mode' } });
+    for (const [mode, title] of [['find', 'Find files'], ['answer', 'Answer with sources']] as const) {
+      const button = selector.createEl('button', { text: title, attr: { type: 'button', 'data-ignore-swipe': 'true' } });
+      button.addEventListener('click', () => {
+        if (button.disabled || this.mode === mode) return;
+        this.mode = mode;
+        this.resultsModal?.close(); this.inlineResults = undefined; this.resultsHost?.empty();
+        this.sources.empty(); this.sourcePaths.clear();
+        this.coverage.setText('');
+        this.paintMode(false);
+      });
+      this.modeButtons.push([mode, button]);
+    }
+    this.modeHelp = root.createEl('p', { cls: 'fjg-vault-live-caption fjg-vault-live-mode-help' });
+    this.paintMode(false);
     root.createEl('p', { cls: 'fjg-vault-live-caption', text: 'Starting voice or sending text shares your messages and relevant note excerpts with OpenAI. Typing keeps the microphone off unless you turn it on. Uses your saved API key.' });
     this.status = root.createEl('p', { cls: 'fjg-vault-live-status', text: 'Microphone off — press Start conversation', attr: { role: 'status', 'aria-live': 'polite' } });
     this.coverage = root.createEl('p', { cls: 'fjg-vault-live-coverage', attr: { role: 'status' } });
@@ -131,15 +148,15 @@ class VaultVoicePanel {
     }, (path) => this.addSource(path), (result, request) => {
       if (this.closed) return;
       this.coverage.setText(result.coverage);
-      this.showResults(result, request, session, tools);
-
-    });
+      if (this.mode === 'find') this.showResults(result, request, session, tools);
+    }, this.mode, answer => this.renderGroundedAnswer(answer));
     session = new VaultLiveSession(this.audio, {
       state: (state, message) => this.setState(state, message),
       busy: busy => { this.backendBusy = busy; if (!this.closed) this.refreshSend(); },
+      question: () => tools.beginQuestion(),
       transcript: (speaker, delta) => this.addTranscript(speaker, delta),
       execute: (name, args) => tools.execute(name, args)
-    });
+    }, this.mode);
     this.session = session; this.setState('connecting', textOnly ? 'Connecting for typed messages… Microphone off.' : 'Connecting… Please wait before speaking.');
     if (textOnly) session.prepareTextInput();
     try {
@@ -181,6 +198,7 @@ class VaultVoicePanel {
     this.startButton.setText(state === "connecting" ? "Connecting…" : state === "connected" ? "Conversation active" : "Start conversation");
     this.status.setAttribute("aria-busy", String(state === "connecting"));
     this.startButton.disabled = ['connecting', 'connected', 'ending'].includes(state);
+    this.paintMode(this.startButton.disabled);
     this.muteButton.disabled = state !== 'connected'; this.endButton.disabled = !['connecting', 'connected'].includes(state);
     this.muteButton.setText(this.session?.isTextOnly ? 'Turn on microphone' : this.muted ? 'Unmute microphone' : 'Mute microphone');
     if (state === 'connected' && this.pendingText) {
@@ -189,6 +207,42 @@ class VaultVoicePanel {
     if (state === 'error' || state === 'ended') { this.pendingText = ''; this.backendBusy = false; }
     this.refreshSend();
   }
+  private paintMode(locked: boolean): void {
+    for (const [key, button] of this.modeButtons) {
+      button.setAttribute('aria-pressed', String(this.mode === key));
+      button.disabled = locked;
+    }
+    const description = this.mode === 'answer'
+      ? 'Read-only. Get an answer with clickable quotes from your notes. Only you can open a source.'
+      : 'Find and open matching files, or request an edit.';
+    this.modeHelp.setText(locked ? description + ' End the conversation to change modes.' : description);
+  }
+
+  private renderGroundedAnswer(result: GroundedAnswer): void {
+    if (this.closed || this.mode !== 'answer') return;
+    const card = this.transcript.createEl('section', { cls: 'fjg-vault-live-grounded-answer', attr: { 'aria-label': result.sources.length ? 'Answer with sources' : 'Not enough evidence' } });
+    card.createEl('strong', { text: result.sources.length ? 'Answer with sources' : 'Not enough evidence' });
+    card.createEl('p', { text: result.answer, cls: 'fjg-vault-live-answer-text' });
+    if (result.sources.length) {
+      const sources = card.createEl('ol', { cls: 'fjg-vault-live-citations', attr: { 'aria-label': 'Cited sources' } });
+      for (const { path, quote } of result.sources) {
+        const item = sources.createEl('li');
+        const source = item.createEl('button', { text: path.split('/').pop() || path,
+          attr: { type: 'button', title: path, 'aria-label': `Open cited source ${path}`, 'data-ignore-swipe': 'true' } });
+        source.addEventListener('click', () => {
+          void this.showNote(path).then(() => this.session?.selectedNote(path)).catch(error => {
+            if (!this.closed && !(error instanceof SupersededVoiceNavigation)) this.status.setText('The cited source could not be opened.');
+          });
+        });
+        item.createEl('span', { text: path, cls: 'fjg-vault-live-citation-path' });
+        item.createEl('blockquote', { text: quote });
+      }
+    }
+    this.lastSpeaker = ''; this.lastText = undefined;
+    while (this.transcript.children.length > 80) this.transcript.firstElementChild?.remove();
+    this.transcript.scrollTop = this.transcript.scrollHeight;
+  }
+
   private addSource(path: string): void {
     if (this.closed || this.sourcePaths.has(path)) return;
     this.sourcePaths.add(path);
@@ -205,7 +259,7 @@ class VaultVoicePanel {
     return opened;
   }
   private addTranscript(speaker: string, delta: string): void {
-    if (this.closed) return;
+    if (this.closed || (this.mode === 'answer' && speaker === 'Assistant')) return;
     if (!this.lastText || speaker !== this.lastSpeaker) {
       const line = this.transcript.createEl('p'); line.createEl('strong', { text: `${speaker}: ` });
       this.lastText = line.createSpan(); this.lastSpeaker = speaker;

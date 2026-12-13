@@ -1,3 +1,9 @@
+## 0.3.14 — Answer with sources
+
+- Add a Talk to Vault mode selector on the desktop chat and mobile presentation. **Find files** is the default and keeps current navigation. **Answer with sources** is read-only and shows a written answer with checked quotes and clickable source notes without opening them automatically.
+- Pick the mode before speaking or sending a typed message. End the conversation to switch modes. The microphone and Speak replies controls are unchanged.
+- Verified with synthetic note contents and browser fixtures only. These tools read supported text notes; searching for a binary attachment does not inspect its contents.
+
 ## 0.3.13 — Mobile More actions tap targets
 
 - Replace the mobile File Focus toolbar’s coordinate-positioned overflow menu with a scrollable dialog and full-width buttons. Desktop and other context menus are unchanged.

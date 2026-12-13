@@ -95,8 +95,31 @@ async function main() {
     await pane.waitFor({ state: 'detached' });
     assert.equal((await state()).ends, 2);
     assert.equal((await state()).disposes, 1);
+    await page.getByRole('button', { name: 'Command palette' }).click();
+    await pane.waitFor();
+    const find = pane.getByRole('button', { name: 'Find files', exact: true });
+    const answer = pane.getByRole('button', { name: 'Answer with sources', exact: true });
+    assert.equal(await find.getAttribute('aria-pressed'), 'true');
+    await answer.click();
+    assert.equal(await answer.getAttribute('aria-pressed'), 'true');
+    const beforeAnswer = (await state()).requests.slice();
+    await page.evaluate(() => window.voiceFixture.publishFixture());
+    assert.deepEqual(await page.evaluate(() => window.voiceFixture.answerTools()), ['search_vault', 'read_note', 'publish_answer']);
+    assert.ok(await find.isDisabled());
+    const answerCard = pane.getByRole('region', { name: 'Answer with sources', exact: true });
+    await answerCard.waitFor();
+    assert.match(await answerCard.innerText(), /March 4/);
+    assert.deepEqual((await state()).requests, beforeAnswer);
+    await answerCard.getByRole('button', { name: 'Open cited source A.md', exact: true }).click();
+    await page.getByRole('article').filter({ hasText: 'Native note: A.md' }).waitFor();
+    assert.deepEqual((await state()).requests, [...beforeAnswer, 'A.md']);
+    await page.evaluate(() => window.voiceFixture.publishFixture(true));
+    await pane.getByText('I could not find enough evidence in the available notes to answer that.').waitFor();
+    assert.ok(await find.isEnabled());
+    await find.click();
+    assert.equal(await find.getAttribute('aria-pressed'), 'true');
     assert.deepEqual(errors, []);
-    console.log('PASS: same-workspace desktop launch from sidebar/command, inline results, A→B same native tab, rapid A→B→A, unsupported file, close/unload, and preservation of original/pinned tabs.');
+    console.log('PASS: same-workspace desktop launch from sidebar/command, inline results, A→B same native tab, rapid A→B→A, unsupported file, close/unload, and preservation of original/pinned tabs, verified answer citations, explicit source opening, and no-evidence results.');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => fs.rmSync(scratch, { recursive: true, force: true }));

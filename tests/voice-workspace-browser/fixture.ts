@@ -1,5 +1,7 @@
 import { TFile } from 'obsidian';
 import FileFocusPlugin from '../../src/main';
+import { VaultLiveTools, type VaultPort } from '../../src/live/vault-tools';
+import { liveRequest } from '../../src/live/session';
 import { VaultVoiceView } from '../../src/live/modal';
 import { VAULT_VOICE_VIEW_TYPE } from '../../src/live/desktop-workspace';
 
@@ -124,6 +126,26 @@ document.getElementById('command-launch')!.addEventListener('click', launch);
 
 let session: any;
 w.voiceFixture = {
+  answerTools: () => liveRequest('synthetic-sdp', 'synthetic-model', '{}', 'answer').session.delegation.responses.tools.map(tool => tool.name),
+  async publishFixture(insufficient = false) {
+    const panel = (plugin as any).desktopVoiceLeaf.view.panel;
+    panel.setState('connected', 'Synthetic connection. No API used.');
+    const path = 'A.md', quote = 'The workshop starts on March 4.';
+    const port: VaultPort = {
+      files: () => [{ path, size: quote.length }],
+      read: async () => quote,
+      process: async () => { throw Error('Unexpected write'); },
+      create: async () => { throw Error('Unexpected write'); },
+      exists: () => true,
+      open: async () => { throw Error('Unexpected automatic open'); },
+    };
+    const tools = new VaultLiveTools(port, () => true, () => {}, () => {}, undefined, 'answer', answer => panel.renderGroundedAnswer(answer));
+    if (!insufficient) await tools.execute('read_note', JSON.stringify({ path, offset: 0 }));
+    await tools.execute('publish_answer', JSON.stringify(insufficient ? { answer: '', sources: [] } : {
+      answer: 'The workshop starts on March 4.', sources: [{ path, offset: 0, quote }],
+    }));
+    if (insufficient) panel.setState('ended', 'Synthetic session ended.');
+  },
   disableObjectiveManager: () => { objectiveManagerEnabled = false; },
   showResults(cardFixture = false) {
     const view = (plugin as any).desktopVoiceLeaf.view as any;

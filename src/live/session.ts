@@ -1,21 +1,22 @@
 import { Platform, requestUrl } from "obsidian";
 import { LiveToolLoop } from "./tool-loop";
 import { voiceFailure } from "./failure";
-import { backendInstructions, LIVE_INSTRUCTIONS, LIVE_TOOLS } from "./vault-tools";
+import { answerBackendInstructions, ANSWER_TOOLS, ANSWER_VOICE_INSTRUCTIONS, backendInstructions, LIVE_INSTRUCTIONS, LIVE_TOOLS, type VaultConversationMode } from "./vault-tools";
 
 export type LiveState = "idle" | "connecting" | "connected" | "ending" | "ended" | "error";
 export interface LiveCallbacks {
   state: (state: LiveState, message: string) => void;
   inputStatus?: (message: string) => void;
   busy?: (busy: boolean) => void;
+  question?: () => void;
   transcript: (speaker: "You" | "Assistant", delta: string) => void;
   execute: (name: string, args: string, id: string) => Promise<unknown>;
 }
 
-export function liveRequest(sdp: string, backendModel: string, context: string) {
-  return { session: { model: "gpt-live-1", instructions: LIVE_INSTRUCTIONS,
-    delegation: { type: "responses", responses: { model: backendModel, instructions: backendInstructions(context),
-      tools: LIVE_TOOLS, tool_choice: "auto", parallel_tool_calls: false, max_output_tokens: 1800 } } },
+export function liveRequest(sdp: string, backendModel: string, context: string, mode: VaultConversationMode = "find") {
+  return { session: { model: "gpt-live-1", instructions: mode === "answer" ? ANSWER_VOICE_INSTRUCTIONS : LIVE_INSTRUCTIONS,
+    delegation: { type: "responses", responses: { model: backendModel, instructions: mode === "answer" ? answerBackendInstructions(context) : backendInstructions(context),
+      tools: mode === "answer" ? ANSWER_TOOLS : LIVE_TOOLS, tool_choice: "auto", parallel_tool_calls: false, max_output_tokens: 1800 } } },
     transport: { type: "webrtc", sdp } };
 }
 
@@ -48,9 +49,10 @@ export class VaultLiveSession {
   private pendingBackendEvents: Record<string, any>[] = [];
   private inputTimer?: ReturnType<typeof setTimeout>;
   private connectedAt = 0;
+  private nextSpeechIsNew = true;
   private inputRecognized = false;
   private lastInputStatus = '';
-  constructor(private audio: HTMLAudioElement, private callbacks: LiveCallbacks) {
+  constructor(private audio: HTMLAudioElement, private callbacks: LiveCallbacks, private mode: VaultConversationMode = "find") {
     this.loop = new LiveToolLoop(callbacks.execute, (event) => this.send(event));
   }
   get active(): boolean { return this.ready && !this.disposed && !this.ending; }
@@ -61,8 +63,12 @@ export class VaultLiveSession {
     if (!message || message.length > 8000) throw new Error('Enter a message of up to 8,000 characters.');
     if (!this.active || this.channel?.readyState !== 'open') throw new Error('Wait for the conversation to connect.');
     if (this.backendBusy) throw new Error('Wait for the current request to finish before sending another.');
+    this.callbacks.question?.();
+    this.nextSpeechIsNew = true;
     // Supported Live typed-input protocol: exact user text enters the same backend conversation.
-    this.send({ type: 'session.thinking.append', delegation_id: null, content: 'The user has submitted a typed message to your backend. Treat it like spoken input and speak the resulting answer aloud.' });
+    this.send({ type: 'session.thinking.append', delegation_id: null, content: this.mode === 'answer'
+      ? 'The user typed a new question. Follow the answer-with-sources policy; verify and publish the answer before speaking.'
+      : 'The user has submitted a typed message to your backend. Treat it like spoken input and speak the resulting answer aloud.' });
     this.send({ type: 'response.item.create', item: { type: 'message', role: 'user', content: [{ type: 'input_text', text: message }] } });
     this.send({ type: 'response.create' });
     this.callbacks.transcript('You', message);
@@ -166,7 +172,7 @@ export class VaultLiveSession {
       this.timer = setTimeout(() => this.fail("Voice connection timed out. Check your network and API model access, then try again."), 30000);
       const response = await requestUrl({ url: "https://api.openai.com/v1/live/sessions", method: "POST",
         headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-        body: JSON.stringify(liveRequest(sdp, backendModel, context)), throw: false });
+        body: JSON.stringify(liveRequest(sdp, backendModel, context, this.mode)), throw: false });
       if (this.disposed) return;
       if (response.status >= 400) {
         let error: { code?: unknown; type?: unknown } | undefined;
@@ -261,7 +267,12 @@ export class VaultLiveSession {
     } else if (event.type === "error") {
       this.fail(`${voiceFailure(undefined, event.error)} Ended the connection; saved changes remain saved.`);
     } else if (["session.input_transcript.delta", "session.output_transcript.delta"].includes(event.type) && typeof event.delta === "string") {
+      if (event.type === 'session.output_transcript.delta') this.nextSpeechIsNew = true;
       if (event.type === 'session.input_transcript.delta' && event.delta.trim()) {
+        if (this.nextSpeechIsNew) {
+          this.nextSpeechIsNew = false;
+          this.callbacks.question?.();
+        }
         this.inputRecognized = true;
         if (this.active) this.setInputStatus('Speech recognized by OpenAI.');
       }
