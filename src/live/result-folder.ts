@@ -7,15 +7,27 @@ type PluginHost = App & { plugins?: { getPlugin?: (id: string) => FolderNavigato
 export function openResultFolder(app: App, path: string, openFile: OpenFile): void {
   const navigator = (app as PluginHost).plugins?.getPlugin?.('fjg-note-navigator-toolbar');
   if (!navigator?.openFolderNavigatorForFile) {
-    new Notice('Enable or update FJG Note Navigator Toolbar to browse this result’s folder.');
+    new Notice('Enable or update FJG Note Navigator Toolbar to browse this file’s folder.');
     return;
   }
   try {
     if (navigator.openFolderNavigatorForFile(path, openFile)) return;
-    new Notice('The result’s folder could not be found. Search again if the file moved.');
+    new Notice('The file’s folder could not be found. Refresh if the file moved.');
   } catch {
-    new Notice('The result’s folder could not be opened.');
+    new Notice('The file’s folder could not be opened.');
   }
+}
+
+/** Only bare Shift-click is reserved: preserve Cmd/Ctrl splits and Alt shortcuts. */
+export function browseOnFileShiftClick(
+  event: Pick<MouseEvent, 'type' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey' | 'preventDefault' | 'stopPropagation'>,
+  app: App, path: string, openFile: OpenFile,
+): boolean {
+  if (event.type !== 'click' || !event.shiftKey || event.altKey || event.ctrlKey || event.metaKey) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  openResultFolder(app, path, openFile);
+  return true;
 }
 
 /** Keep Shift+click exclusive; the adjacent explicit action also works on touch. */

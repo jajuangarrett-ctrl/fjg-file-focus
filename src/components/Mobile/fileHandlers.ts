@@ -1,3 +1,4 @@
+import { browseOnFileShiftClick, openResultFolder } from '../../live/result-folder';
 import { menuPosition, trashWithFallback, MobilePreview } from 'components/Mobile/runtime';
 import FileTreeAlternativePlugin from 'main';
 import { VaultChangeModal, MoveSuggestionModal, ConfirmationModal } from 'components/Mobile/modals';
@@ -246,9 +247,16 @@ export const handleSearch = (params: {
 
 // ----> NAV FILE COMPONENT HANDLERS <----- \\
 
+const openFolderSelection = (plugin: FileTreeAlternativePlugin, path: string) => {
+    const file = plugin.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) throw new Error('File not found.');
+    return newFileUtils.openFile({ file: Util.TFile2OZFile(file), app: plugin.app, newLeaf: false });
+};
+
 // Handle Click Event on File - Allows Open with Cmd/Ctrl
 export const openFile = (params: { file: OZFile; e: React.MouseEvent; plugin: FileTreeAlternativePlugin; setActiveOzFile: SetterOrUpdater<OZFile> }) => {
     let { file, e, plugin, setActiveOzFile } = params;
+    if (browseOnFileShiftClick(e, plugin.app, file.path, path => openFolderSelection(plugin, path))) return;
     newFileUtils.openFile({
         file: file,
         app: plugin.app,
@@ -327,6 +335,9 @@ export const triggerContextMenu = (params: {
 
     fileMenu.addItem(item => item.setTitle('Preview').setIcon('eye').onClick(() => {
         if (fileToTrigger instanceof TFile) new MobilePreview(plugin.app, fileToTrigger).open();
+    }));
+    fileMenu.addItem(item => item.setTitle('Browse containing folder').setIcon('folder-search').onClick(() => {
+        openResultFolder(plugin.app, file.path, path => openFolderSelection(plugin, path));
     }));
     // Pin - Unpin Item
     fileMenu.addItem((menuItem) => {

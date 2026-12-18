@@ -1,3 +1,4 @@
+import { browseOnFileShiftClick } from '../../live/result-folder';
 import React, { useMemo, useState } from 'react';
 import { Notice, TFile, TFolder } from 'obsidian';
 import FileTreeAlternativePlugin from 'main';
@@ -30,7 +31,8 @@ interface FocusRowConfig {
     icon: React.ComponentType<{ className?: string; size?: number }>;
     title: string;
     subtitle?: string;
-    onClick: () => void;
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
+    browseFolder?: boolean;
 }
 
 const PANEL_LABELS: Record<FocusPanelMode, string> = {
@@ -181,6 +183,7 @@ export function FocusPanel(props: FocusPanelProps) {
                         bookmarkStack={bookmarkStack}
                         setBookmarkStack={setBookmarkStack}
                         openBookmark={openBookmark}
+                        openFilePath={openFilePath}
                     />
                 ) : (
                     <RecentPanel plugin={plugin} query={query} openFilePath={openFilePath} />
@@ -207,7 +210,9 @@ function RecentPanel(props: { plugin: FileTreeAlternativePlugin; query: string; 
                     icon={entry.extension === 'canvas' ? Icons.FaProjectDiagram : Icons.BiFile}
                     title={entry.basename}
                     subtitle={plugin.settings.focusShowPaths ? entry.path : ''}
-                    onClick={() => {
+                    browseFolder
+                    onClick={event => {
+                        if (browseOnFileShiftClick(event, plugin.app, entry.path, openFilePath)) return;
                         void openFilePath(entry.path);
                     }}
                 />
@@ -221,9 +226,10 @@ function BookmarkPanel(props: {
     query: string;
     bookmarkStack: BookmarkLevel[];
     setBookmarkStack: React.Dispatch<React.SetStateAction<BookmarkLevel[]>>;
+    openFilePath: (path: string) => Promise<void>;
     openBookmark: (bookmark: FocusBookmarkItem, bookmarksPlugin: CoreBookmarksPluginInstance) => Promise<void>;
 }) {
-    const { plugin, query, bookmarkStack, setBookmarkStack, openBookmark } = props;
+    const { plugin, query, bookmarkStack, setBookmarkStack, openBookmark, openFilePath } = props;
     const bookmarksPlugin = getEnabledPlugin<CoreBookmarksPluginInstance>(plugin, 'bookmarks');
 
     if (!bookmarksPlugin) {
@@ -256,7 +262,9 @@ function BookmarkPanel(props: {
                         icon={getBookmarkIcon(item)}
                         title={getBookmarkDisplayName(plugin, item)}
                         subtitle={getBookmarkSubtitle(plugin, item)}
-                        onClick={() => {
+                        browseFolder={item.type === 'file' && !!item.path}
+                        onClick={event => {
+                            if (item.type === 'file' && item.path && browseOnFileShiftClick(event, plugin.app, item.path, openFilePath)) return;
                             if (item.type === 'group') {
                                 setBookmarkStack([...bookmarkStack, { title: getBookmarkDisplayName(plugin, item), items: item.items || [] }]);
                                 return;
@@ -274,7 +282,7 @@ function FocusRow(config: FocusRowConfig) {
     const Icon = config.icon;
 
     return (
-        <button type="button" className="fjg-focus-panel__row" onClick={config.onClick}>
+        <button type="button" className="fjg-focus-panel__row" title={config.browseFolder ? 'Shift-click to browse containing folder' : undefined} onClick={config.onClick}>
             <span className="fjg-focus-panel__row-icon">
                 <Icon size={13} />
             </span>

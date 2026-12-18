@@ -15,14 +15,14 @@ const root=new TFolder();root.path='/';root.name='Fixture vault';
 const map=new Map<string,any>([['/',root],['',root]]);
 function folder(name:string,parent:TFolder){const f=new TFolder();f.name=name;f.path=(parent.isRoot()?'':parent.path+'/')+name;f.parent=parent;parent.children.push(f);map.set(f.path,f);return f;}
 function file(name:string,parent:TFolder,extension='md'){const f=new TFile();f.extension=extension;f.name=name+'.'+extension;f.basename=name;f.path=(parent.isRoot()?'':parent.path+'/')+f.name;f.parent=parent;parent.children.push(f);map.set(f.path,f);return f;}
-const projects=folder('Projects',root);const child=folder('Subfolder',projects);folder('Archive',root);
+const projects=folder('Projects',root);const exact=folder('QA Trailing Space ',root);file('Exact',exact,'pdf');file('Sibling',exact,'txt');const child=folder('Subfolder',projects);folder('Archive',root);
 for(let i=0;i<3000;i++)file(`Note ${String(i).padStart(4,'0')}`,projects);
 file('Child note',child);file('Root note',root);file('__init__',projects,'py');file('__init__.cpython-314',projects,'pyc');
 const listeners=new Set<Function>();
 const leaf:any={view:{getViewType:()=> 'fjg-file-focus-view'},openFile:async(f:any)=>(window as any).opened.push(f.path)};
 const app:any={
  vault:{getRoot:()=>root,getName:()=>root.name,getAbstractFileByPath:(path:string)=>map.get(path),getFiles:()=>[...map.values()].filter(f=>f instanceof TFile),getAllLoadedFiles:()=>[...map.values()],getMarkdownFiles:()=>[...map.values()].filter(f=>f instanceof TFile),cachedRead:async()=> '# Fixture',getConfig:()=>false},
- workspace:{getActiveFile:()=>map.get('Projects/Note 0000.md'),getLastOpenFiles:()=>['Projects/Note 0000.md'],getLeaf:()=>leaf,setActiveLeaf:()=>{},trigger:()=>{},getLeavesOfType:()=>[],activeLeaf:leaf},
+ workspace:{getActiveFile:()=>map.get('Projects/Note 0000.md'),getLastOpenFiles:()=>['Projects/Note 0000.md'],getLeaf:()=>leaf,createLeafBySplit:()=>leaf,setActiveLeaf:()=>{},trigger:()=>{},getLeavesOfType:()=>[],activeLeaf:leaf},
  metadataCache:{getFileCache:()=>({tags:[],frontmatter:{}})},
  internalPlugins:{plugins:{},getEnabledPluginById:(id:string)=>id==='bookmarks'?{items:[{type:'group',title:'Group',items:[{type:'file',path:'Projects/Note 0000.md'}]},{type:'file',path:'Projects/Note 0001.md'}]}:null},
  commands:{commands:{},executeCommandById:()=>false},plugins:{getPlugin:()=>null},

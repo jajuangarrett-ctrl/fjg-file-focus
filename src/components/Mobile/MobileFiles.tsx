@@ -500,7 +500,7 @@ const NavFile = (props: { file: OZFile; plugin: FileTreeAlternativePlugin }) => 
             }
             onMouseLeave={(e) => FileViewHandlers.mouseLeftFile({ e, file, setHoverActive })}
             {...longPressEvents}>
-            <div className="oz-nav-file-title" data-path={file.path}>
+            <div className="oz-nav-file-title" data-path={file.path} title="Shift-click to browse containing folder">
                 <div className="oz-nav-file-title-content">
                     {plugin.settings.iconBeforeFileName && <FileIcon className="oz-nav-file-icon" size={15} />}
                     {fileDisplayName}

@@ -1,6 +1,6 @@
 {
   "name": "fjg-file-focus",
-  "version": "0.3.17",
+  "version": "0.3.18",
   "description": "FJG-focused Obsidian file tree with sidebar recent notes and bookmarks.",
   "main": "main.js",
   "scripts": {
@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test:mobile:build": "node tests/mobile-browser/build.cjs",
     "test:mobile": "node tests/mobile-browser/acceptance.cjs",
+    "test:folder-gesture": "npm run test:mobile:build && node tests/mobile-browser/folder-gesture.cjs",
     "test:voice:browser": "node tests/voice-workspace-browser/run.cjs"
   },
   "keywords": [

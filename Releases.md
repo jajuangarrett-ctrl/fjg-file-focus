@@ -1,3 +1,8 @@
+## 0.3.18
+
+- Shift-click a file in the file list (including search results), Recent Notes, or Bookmarks to open its containing folder in FJG Note Navigator Toolbar. On file rows, the context menu also offers **Browse containing folder**.
+- A normal click, Cmd/Ctrl click, and existing combined-modifier gestures keep their normal behavior.
+
 ## 0.3.17 — Browse the folder from Talk to Vault
 
 - Shift-click a search result or a cited source, or use its **Folder** button, to browse the exact containing folder in FJG Note Navigator Toolbar. A plain click still opens the file or objective card.

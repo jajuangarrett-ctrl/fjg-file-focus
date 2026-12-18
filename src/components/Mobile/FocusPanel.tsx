@@ -1,3 +1,4 @@
+import { browseOnFileShiftClick } from '../../live/result-folder';
 import useLongPress from 'components/Mobile/useLongPress';
 import { menuPosition } from 'components/Mobile/runtime';
 import { openFile as openMobileFile } from 'components/Mobile/newFile';
@@ -35,7 +36,8 @@ interface FocusRowConfig {
     icon: React.ComponentType<{ className?: string; size?: number }>;
     title: string;
     subtitle?: string;
-    onClick: () => void;
+    onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
+    browseFolder?: boolean;
     onContextMenu?: (event: React.MouseEvent | React.TouchEvent) => void;
 }
 
@@ -192,6 +194,7 @@ export function FocusPanel(props: FocusPanelProps) {
                         bookmarkStack={bookmarkStack}
                         setBookmarkStack={setBookmarkStack}
                         openBookmark={openBookmark}
+                        openFilePath={openFilePath}
                     />
                 ) : (
                     <RecentPanel plugin={plugin} query={query} openFilePath={openFilePath} />
@@ -219,7 +222,9 @@ function RecentPanel(props: { plugin: FileTreeAlternativePlugin; query: string; 
                     title={entry.basename}
                     subtitle={plugin.settings.focusShowPaths ? entry.path : ''}
                     onContextMenu={event => showFocusContextMenu(plugin,{type:'file',path:entry.path},event)}
-                    onClick={() => {
+                    browseFolder
+                    onClick={event => {
+                        if (browseOnFileShiftClick(event, plugin.app, entry.path, openFilePath)) return;
                         void openFilePath(entry.path);
                     }}
                 />
@@ -233,9 +238,10 @@ function BookmarkPanel(props: {
     query: string;
     bookmarkStack: BookmarkLevel[];
     setBookmarkStack: React.Dispatch<React.SetStateAction<BookmarkLevel[]>>;
+    openFilePath: (path: string) => Promise<void>;
     openBookmark: (bookmark: FocusBookmarkItem, bookmarksPlugin: CoreBookmarksPluginInstance) => Promise<void>;
 }) {
-    const { plugin, query, bookmarkStack, setBookmarkStack, openBookmark } = props;
+    const { plugin, query, bookmarkStack, setBookmarkStack, openBookmark, openFilePath } = props;
     const bookmarksPlugin = getEnabledPlugin<CoreBookmarksPluginInstance>(plugin, 'bookmarks');
 
     if (!bookmarksPlugin) {
@@ -269,7 +275,9 @@ function BookmarkPanel(props: {
                         title={getBookmarkDisplayName(plugin, item)}
                         subtitle={getBookmarkSubtitle(plugin, item)}
                         onContextMenu={event => showFocusContextMenu(plugin,item,event)}
-                        onClick={() => {
+                        browseFolder={item.type === 'file' && !!item.path}
+                        onClick={event => {
+                            if (item.type === 'file' && item.path && browseOnFileShiftClick(event, plugin.app, item.path, openFilePath)) return;
                             if (item.type === 'group') {
                                 setBookmarkStack([...bookmarkStack, { title: getBookmarkDisplayName(plugin, item), items: item.items || [] }]);
                                 return;
@@ -288,7 +296,7 @@ function FocusRow(config: FocusRowConfig) {
     const press=useLongPress(event => config.onContextMenu?.(event),500);
 
     return (
-        <button type="button" className="fjg-focus-panel__row" title={config.subtitle || config.title} onClick={config.onClick} onContextMenu={event=>{event.preventDefault();config.onContextMenu?.(event);}} {...press}>
+        <button type="button" className="fjg-focus-panel__row" title={config.browseFolder ? (config.subtitle || config.title) + ' · Shift-click to browse containing folder' : config.subtitle || config.title} onClick={config.onClick} onContextMenu={event=>{event.preventDefault();config.onContextMenu?.(event);}} {...press}>
             <span className="fjg-focus-panel__row-icon">
                 <Icon size={13} />
             </span>
