@@ -5,6 +5,7 @@ import { ItemView, Modal, TFile, type App, type WorkspaceLeaf } from 'obsidian';
 import type FileTreeAlternativePlugin from '../main';
 import { VaultLiveSession, type LiveState } from './session';
 import { VaultLiveTools, type GroundedAnswer, type VaultConversationMode, type VaultPort, type VaultSearchRequest, type VaultSearchResult } from './vault-tools';
+import { mountResultFolderButton, openResultFolder } from './result-folder';
 import { VaultSearchResultsList, VaultSearchResultsModal } from './search-results';
 import { DesktopVoiceNotePane, hasDesktopVoiceFileView, SupersededVoiceNavigation, UnsupportedVoiceNote, VAULT_VOICE_VIEW_TYPE } from './desktop-workspace';
 
@@ -179,15 +180,22 @@ class VaultVoicePanel {
       if (!this.closed && this.session === session) { this.addSource(path); session.selectedNote(path); }
       return opened;
     };
+    const browse = (path: string) => {
+      if (this.closed || this.session !== session) return;
+      openResultFolder(this.app, path, async (selected) => {
+        if (this.closed || this.session !== session) return;
+        await choose(selected);
+      });
+    };
     const more = async (next: VaultSearchRequest) => { await tools.execute('search_vault', JSON.stringify(next)); };
     if (this.resultsHost) {
       if (this.inlineResults) this.inlineResults.update(result, request);
-      else this.inlineResults = new VaultSearchResultsList(this.resultsHost, result, request, choose, more, true);
+      else this.inlineResults = new VaultSearchResultsList(this.resultsHost, result, request, choose, more, true, browse);
       return;
     }
     if (this.resultsModal) { this.resultsModal.update(result, request); return; }
     if (result.matches.length < 2) return;
-    this.resultsModal = new VaultSearchResultsModal(this.app, result, request, choose, more, () => { this.resultsModal = undefined; });
+    this.resultsModal = new VaultSearchResultsModal(this.app, result, request, choose, more, () => { this.resultsModal = undefined; }, browse);
     this.resultsModal.open();
   }
 
@@ -233,13 +241,10 @@ class VaultVoicePanel {
       const sources = card.createEl('ol', { cls: 'fjg-vault-live-citations', attr: { 'aria-label': 'Cited sources' } });
       for (const { path, quote } of result.sources) {
         const item = sources.createEl('li');
-        const source = item.createEl('button', { text: path.split('/').pop() || path,
+        const row = item.createDiv({ cls: 'fjg-vault-result-actions' });
+        const source = row.createEl('button', { text: path.split('/').pop() || path,
           attr: { type: 'button', title: path, 'aria-label': `Open cited source ${path}`, 'data-ignore-swipe': 'true' } });
-        source.addEventListener('click', () => {
-          void this.showNote(path).then(() => this.session?.selectedNote(path)).catch(error => {
-            if (!this.closed && !(error instanceof SupersededVoiceNavigation)) this.status.setText('The cited source could not be opened.');
-          });
-        });
+        this.bindSourceNavigation(row, source, path, 'The cited source could not be opened.');
         item.createEl('span', { text: path, cls: 'fjg-vault-live-citation-path' });
         item.createEl('blockquote', { text: quote });
       }
@@ -252,10 +257,23 @@ class VaultVoicePanel {
   private addSource(path: string): void {
     if (this.closed || this.sourcePaths.has(path)) return;
     this.sourcePaths.add(path);
-    const button = this.sources.createEl('button', { text: path.split('/').pop() || path, attr: { title: path, 'aria-label': `Open source ${path}` } });
-    button.addEventListener('click', () => void this.showNote(path)
-      .then(() => { if (!this.closed) this.session?.selectedNote(path); })
-      .catch((error) => { if (!this.closed && !(error instanceof SupersededVoiceNavigation)) this.status.setText('The source note could not be opened.'); }));
+    const row = this.sources.createDiv({ cls: 'fjg-vault-result-actions' });
+    const button = row.createEl('button', { text: path.split('/').pop() || path,
+      attr: { type: 'button', title: path, 'aria-label': `Open source ${path}`, 'data-ignore-swipe': 'true' } });
+    this.bindSourceNavigation(row, button, path, 'The source note could not be opened.');
+  }
+  private bindSourceNavigation(row: HTMLElement, source: HTMLButtonElement, path: string, message: string): void {
+    const open = (selected: string) => this.showNote(selected)
+      .then(() => { if (!this.closed) this.session?.selectedNote(selected); })
+      .catch(error => { if (!this.closed && !(error instanceof SupersededVoiceNavigation)) this.status.setText(message); });
+    const browse = () => {
+      if (!this.closed) openResultFolder(this.app, path, open);
+    };
+    source.addEventListener('click', event => {
+      if (event.shiftKey) { event.preventDefault(); event.stopPropagation(); browse(); return; }
+      void open(path);
+    });
+    mountResultFolderButton(row, source, path, browse);
   }
   private async showNote(path: string): Promise<OpenedVaultResult> {
     if (this.closed) throw new SupersededVoiceNavigation();

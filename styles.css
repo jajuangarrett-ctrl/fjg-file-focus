@@ -1114,3 +1114,11 @@ svg.oz-folder-toggle path {
 .fjg-chat-copy-feedback { font-size:var(--font-ui-small, 13px); color:var(--text-muted); }
 .fjg-chat-copy-buffer { position:fixed; inset:0 auto auto 0; opacity:0; pointer-events:none; width:1px; height:1px; font-size:16px; }
 .fjg-chat-manual-copy { width:100%; font-size:16px; }
+
+/* Use the same exact-path folder action from results and citations. */
+.fjg-vault-result-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
+.fjg-vault-result-actions > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.fjg-vault-result-actions .fjg-vault-result-folder-button { flex: 0 0 auto; font-size: var(--font-ui-smaller); }
+@media (pointer: coarse), (max-width: 700px) {
+  .fjg-vault-result-actions .fjg-vault-result-folder-button { min-height: 44px; }
+}

@@ -1,3 +1,8 @@
+## 0.3.17 — Browse the folder from Talk to Vault
+
+- Shift-click a search result or a cited source, or use its **Folder** button, to browse the exact containing folder in FJG Note Navigator Toolbar. A plain click still opens the file or objective card.
+- A file selected inside the folder opens through the existing Talk to Vault result pane. Enable and update FJG Note Navigator Toolbar to use this action.
+
 ## 0.3.16 — Compact Talk to Vault controls
 
 In Talk to Vault, use **Hide controls** to free chat space without ending the session or hiding the composer. **Show controls** brings back microphone, speech and session actions. **Copy answer** copies the displayed answer with numbered source names and quotes, without opening the sources.

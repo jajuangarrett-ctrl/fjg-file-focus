@@ -136,9 +136,18 @@ app.workspace = {
   async revealLeaf(leaf: Leaf) { show(leaf); },
 };
 let objectiveManagerEnabled = true;
+let navigatorEnabled = true;
+const folderRequests: string[] = [];
+let openFolderFile: ((path: string) => void | Promise<void>) | undefined;
 app.plugins = { getPlugin: (id: string) => id === 'fjg-task-manager' && objectiveManagerEnabled ? {
   resolveVoiceObjective: (file: TFile) => file === files.get(objectivePath) ? 'objective-1' : undefined,
   showVoiceObjective: (leaf: Leaf, objectiveId: string) => leaf.setViewState({ type: 'fjg-task-manager-objective-card', state: { objectiveId } }),
+} : id === 'fjg-note-navigator-toolbar' && navigatorEnabled ? {
+  openFolderNavigatorForFile(path: string, onOpen: typeof openFolderFile) {
+    folderRequests.push(path);
+    openFolderFile = onOpen;
+    return files.has(path);
+  },
 } : undefined };
 app.vault = { getName: () => 'Fixture Vault', getAbstractFileByPath: (path: string) => files.get(path) };
 app.viewRegistry = { getTypeByExtension: (ext: string) => ext === 'md' ? 'markdown' : undefined };
@@ -186,6 +195,8 @@ w.voiceFixture = {
     }));
     if (insufficient) panel.setState('ended', 'Synthetic session ended.');
   },
+  toggleFolderNavigator: (enabled: boolean) => { navigatorEnabled = enabled; },
+  openFolderFile: (path: string) => openFolderFile?.(path),
   disableObjectiveManager: () => { objectiveManagerEnabled = false; },
   showResults(cardFixture = false) {
     const view = (plugin as any).desktopVoiceLeaf.view as any;
@@ -203,6 +214,6 @@ w.voiceFixture = {
   unplug: () => (plugin as any).desktopVoiceLeaf.view.shutdown(), // production unload's exact chat shutdown
   state: () => ({
     launches, right: right.shown?.path, rightTabs: right.leaves.map(l => ({ id: l.id, path: l.path, pinned: l.pinned })),
-    requests, selectedPaths, inFlight, ends, disposes, popups: w.modals.length, notices: w.notices,
+    requests, selectedPaths, folderRequests, inFlight, ends, disposes, popups: w.modals.length, notices: w.notices,
   }),
 };

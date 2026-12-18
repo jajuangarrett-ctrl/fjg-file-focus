@@ -1,6 +1,7 @@
 import type { OpenedVaultResult } from './objective-card';
 import { Modal, Notice, type App } from 'obsidian';
 import { SupersededVoiceNavigation, UnsupportedVoiceNote } from './desktop-workspace';
+import { mountResultFolderButton } from './result-folder';
 import type { VaultSearchRequest, VaultSearchResult } from './vault-tools';
 
 type Choose = (path: string) => Promise<OpenedVaultResult>;
@@ -16,7 +17,7 @@ export class VaultSearchResultsList {
   private statusText = '';
 
   constructor(private root: HTMLElement, private result: VaultSearchResult, private request: VaultSearchRequest,
-    private choose: Choose, private more: More, private inline: boolean) {
+    private choose: Choose, private more: More, private inline: boolean, private browse: (path: string) => void) {
     this.update(result, request);
   }
 
@@ -41,10 +42,12 @@ export class VaultSearchResultsList {
     for (const entry of this.entries.values()) {
       const item = list.createEl('li');
       const title = entry.path.split('/').pop() || entry.path;
-      const link = item.createEl('a', { text: title, href: '#', cls: 'internal-link', attr: { 'data-href': entry.path, 'aria-label': `Open ${entry.path}` } });
+      const row = item.createDiv({ cls: 'fjg-vault-result-actions' });
+      const link = row.createEl('a', { text: title, href: '#', cls: 'internal-link', attr: { 'data-href': entry.path, 'aria-label': `Open ${entry.path}` } });
       if (entry.path === this.activePath) link.setAttribute('aria-current', 'true');
       link.addEventListener('click', async (event) => {
         event.preventDefault(); event.stopPropagation();
+        if (event.shiftKey) { this.browse(entry.path); return; }
         if (!this.inline && this.opening) return;
         this.opening = true;
         const id = ++this.requestID;
@@ -66,6 +69,7 @@ export class VaultSearchResultsList {
           else new Notice(message);
         } finally { if (id === this.requestID) this.opening = false; }
       });
+      mountResultFolderButton(row, link, entry.path, this.browse);
       item.createEl('div', { text: entry.path, cls: 'fjg-vault-search-path' });
       if (entry.excerpt) item.createEl('p', { text: entry.excerpt, cls: 'fjg-vault-search-excerpt' });
     }
@@ -90,7 +94,7 @@ export class VaultSearchResultsList {
 export class VaultSearchResultsModal extends Modal {
   private list?: VaultSearchResultsList;
   constructor(app: App, private result: VaultSearchResult, private request: VaultSearchRequest, private choose: Choose,
-    private more: More, private release: () => void) { super(app); }
+    private more: More, private release: () => void, private browse: (path: string) => void) { super(app); }
   onOpen(): void {
     this.modalEl.addClass('fjg-vault-search-modal');
     this.titleEl.setText('Choose a search result');
@@ -98,7 +102,7 @@ export class VaultSearchResultsModal extends Modal {
       const opened = await this.choose(path);
       this.close();
       return opened;
-    }, this.more, false);
+    }, this.more, false, this.browse);
   }
   onClose(): void { this.release(); }
   update(result: VaultSearchResult, request: VaultSearchRequest): void {

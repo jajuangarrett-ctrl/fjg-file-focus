@@ -44,6 +44,18 @@ async function main() {
     await page.getByRole('button', { name: 'Command palette' }).click();
     assert.equal(await pane.count(), 1); assert.equal((await state()).launches, 1);
     assert.equal((await state()).popups, 0);
+    const beforeBrowse = (await state()).requests.slice();
+    await pane.getByRole('link', { name: 'Open Unsupported.bin', exact: true }).click({ modifiers: ['Shift'] });
+    await pane.getByRole('button', { name: 'Browse folder for A.md', exact: true }).click();
+    assert.deepEqual((await state()).folderRequests, ['Unsupported.bin', 'A.md']);
+    assert.deepEqual((await state()).requests, beforeBrowse);
+    assert.equal(await draft.inputValue(), 'Draft survives result navigation');
+    await page.evaluate(() => window.voiceFixture.toggleFolderNavigator(false));
+    await pane.getByRole('link', { name: 'Open A.md', exact: true }).click({ modifiers: ['Shift'] });
+    assert.match((await state()).notices.at(-1), /Enable or update FJG Note Navigator Toolbar/);
+    assert.deepEqual((await state()).requests, beforeBrowse);
+    await page.evaluate(() => window.voiceFixture.toggleFolderNavigator(true));
+
     await page.getByRole('link', { name: 'Open A.md', exact: true }).click();
     await page.getByText('Native note: A.md', { exact: true }).waitFor();
     assert.equal(await draft.inputValue(), 'Draft survives result navigation');
@@ -86,7 +98,10 @@ async function main() {
     assert.ok((await pane.boundingBox()).x < (await card.boundingBox()).x);
     await page.getByText('Opened the objective card.', { exact: true }).waitFor();
     assert.ok(!(await state()).requests.includes('Objectives/Review - Objective.md'));
-    await page.getByRole('link', { name: 'Open Notes/Review - Objective.md', exact: true }).click();
+    await page.getByRole('link', { name: 'Open Notes/Review - Objective.md', exact: true }).click({ modifiers: ['Shift'] });
+    assert.equal((await state()).folderRequests.at(-1), 'Notes/Review - Objective.md');
+    assert.equal(await card.count(), 1);
+    await page.evaluate(() => window.voiceFixture.openFolderFile('Notes/Review - Objective.md'));
     await page.getByText('Native note: Notes/Review - Objective.md', { exact: true }).waitFor();
     await page.evaluate(() => window.voiceFixture.disableObjectiveManager());
     await objectiveLink.click();
@@ -121,6 +136,9 @@ async function main() {
     await pane.getByRole('button',{name:'Show controls',exact:true}).click();
     assert.ok(await pane.getByRole('group',{name:'Conversation controls'}).isVisible());
 
+    assert.deepEqual((await state()).requests, beforeAnswer);
+    await answerCard.getByRole('button', { name: 'Open cited source A.md', exact: true }).click({ modifiers: ['Shift'] });
+    assert.equal((await state()).folderRequests.at(-1), 'A.md');
     assert.deepEqual((await state()).requests, beforeAnswer);
     await answerCard.getByRole('button', { name: 'Open cited source A.md', exact: true }).click();
     await page.getByRole('article').filter({ hasText: 'Native note: A.md' }).waitFor();
